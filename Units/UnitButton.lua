@@ -27,7 +27,13 @@ UB.DEAD = { 0.35, 0.35, 0.35 }
 ---------------------------------------------------------------------------
 -- Settings helpers
 ---------------------------------------------------------------------------
-local function cfgOf(b) return NF.profile.frames[b.key] end
+-- A button's settings: its frame's profile table, or a derived table for
+-- buttons without their own page (party pets borrow the party settings).
+function UB.Cfg(b)
+  if b.cfgFn then return b.cfgFn(b) end
+  return NF.profile.frames[b.key]
+end
+local cfgOf = UB.Cfg
 local function general() return NF.profile.general end
 
 -- "both" for the player frame, otherwise the per-frame override or global
@@ -123,11 +129,12 @@ UB.UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_M
   "UNIT_LEVEL", "UNIT_CLASSIFICATION_CHANGED" }
 UB.all = {}
 
--- key = settings key ("party"); globalName defaults to NyteFrames_<key>
-function UB.Create(key, unit, globalName)
+-- key = settings key ("party"); globalName defaults to NyteFrames_<key>;
+-- cfgFn (optional) supplies settings for buttons without their own page
+function UB.Create(key, unit, globalName, cfgFn)
   local b = CreateFrame("Button", globalName or ("NyteFrames_" .. key), UIParent, "SecureUnitButtonTemplate")
-  b.key, b.unit = key, unit
-  b.compact = (key == "party" or key == "raid")
+  b.key, b.unit, b.cfgFn = key, unit, cfgFn
+  b.compact = (key == "party" or key == "raid" or key == "partypet")
   b.oocKey = "size:" .. (globalName or key) -- unique per button for the combat queue
   b:SetAttribute("unit", unit)
   b:SetAttribute("*type1", "target")

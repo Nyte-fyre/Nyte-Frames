@@ -14,6 +14,7 @@ local Plain, Try = NF.Compat.Plain, NF.Compat.Try
 
 Party.SIZE = 4
 Party.buttons = {}
+Party.pets = {}     -- [i] = pet button hanging left of Party.buttons[i]
 Party.placed = {}   -- [button] = Sorting.Place entry
 
 local function cfg() return NF.profile.frames.party end
@@ -42,6 +43,59 @@ local function placeButton(b)
   local x, y = Party.CellCenter(e.colFromRight, e.rowFromBottom)
   b:ClearAllPoints()
   b:SetPoint("CENTER", UIParent, "CENTER", x, y)
+end
+
+---------------------------------------------------------------------------
+-- Pets: one small button per party slot, left of its owner. The settings
+-- come from the party page (same height, text and overlays; width is a %
+-- of the party width; no auras, role or status icons).
+---------------------------------------------------------------------------
+local PET_ICONS = { raidTarget = true, leader = false, role = false, status = false }
+local PET_AURAS = { buffs = false, debuffs = false, max = 0, size = 14, growth = "LEFT",
+  onlyMine = false, hideLong = true, dispellableFirst = false, filter = {},
+  bigBossDebuffs = false, onlyDispellable = false }
+local petCfg = setmetatable({}, { __index = function(_, k) return cfg()[k] end })
+
+function Party.PetWidth()
+  local c = cfg()
+  local pct = math.max(20, math.min(100, tonumber(c.petWidthPct) or 50))
+  return math.max(20, math.floor(c.width * pct / 100 + 0.5))
+end
+
+function Party.PetCfg()
+  local c = cfg()
+  rawset(petCfg, "width", Party.PetWidth())
+  rawset(petCfg, "icons", PET_ICONS)
+  rawset(petCfg, "auras", PET_AURAS)
+  rawset(petCfg, "showLevel", false)
+  rawset(petCfg, "enabled", c.enabled and c.showPets)
+  return petCfg
+end
+
+-- partyN -> partypetN
+function Party.PetUnit(ownerUnit)
+  local n = type(ownerUnit) == "string" and ownerUnit:match("^party(%d)$")
+  return n and ("partypet" .. n) or nil
+end
+
+local function placePet(pb)
+  local owner = pb.owner
+  pb:ClearAllPoints()
+  pb:SetPoint("RIGHT", owner, "LEFT", -(cfg().spacing or 2), 0)
+end
+
+local function applyPet(i, ownerUnit)
+  local pb = Party.pets[i]
+  if not pb then return end
+  local unit = cfg().showPets and Party.PetUnit(ownerUnit)
+  if unit then
+    UB.SetUnit(pb, unit)
+    UB.Layout(pb)
+    RegisterUnitWatch(pb)
+  else
+    UnregisterUnitWatch(pb)
+    pb:Hide()
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -81,6 +135,11 @@ function Party.Create()
     NF.RoleMenu.Attach(b)
     b:Hide()
     Party.buttons[i] = b
+    local pb = UB.Create("partypet", "partypet" .. i, "NyteFrames_PartyPet" .. i, Party.PetCfg)
+    pb.owner = b
+    pb.placeFn = placePet
+    pb:Hide()
+    Party.pets[i] = pb
   end
 end
 
@@ -99,9 +158,11 @@ function Party.Apply()
         UB.SetRole(b, e.member.role)
         UB.Layout(b)
         RegisterUnitWatch(b)
+        applyPet(i, e.member.unit)
       else
         UnregisterUnitWatch(b)
         b:Hide()
+        applyPet(i, nil)
       end
     end
     if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
@@ -112,8 +173,18 @@ end
 -- Size/text settings changed, or the player frame moved.
 function Party.Refresh()
   for _, b in ipairs(Party.buttons) do UB.Layout(b) end
+  -- turning pets on/off changes unit watch: re-apply out of combat
+  if #Party.pets > 0 then Party.Apply() end
   if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
 end
+
+-- a pet was summoned / dismissed: refresh that owner's pet button
+NF.On("UNIT_PET", function(_, unit)
+  if NF.Compat.IsSecret(unit) then return end
+  for _, pb in ipairs(Party.pets) do
+    if pb.owner.unit == unit and pb:IsShown() then pcall(UB.UpdateAll, pb) end
+  end
+end)
 
 for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_ENTERING_WORLD" }) do
   NF.On(e, function() if cfg().enabled then Party.Apply() end end)

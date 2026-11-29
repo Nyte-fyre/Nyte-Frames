@@ -472,6 +472,57 @@ inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 check(p1.unit == "party2", "re-sorted after combat")
 
+-- party pets: one per slot, left of its owner, following the sort
+do
+  local pets = ns.Party.pets
+  check(#pets == 4 and _G.NyteFrames_PartyPet1, "party pet pool of 4 created")
+  check(pets[1].unit == "partypet2" and pets[2].unit == "partypet1", "pets follow their owners through the sort")
+  check(watched[pets[1]] and watched[pets[2]] and not watched[pets[3]], "pets watched only under filled slots")
+  check(pets[1]._anchors.RIGHT and pets[1]._anchors.RIGHT.rel == p1 and pets[1]._anchors.RIGHT.rp == "LEFT", "pet sits left of its owner")
+  check(pets[1].compact and pets[1].key == "partypet", "pet frame uses the compact layout")
+  check(pets[1]._w == math.floor(pc.width * 0.5 + 0.5) and pets[1]._h == pc.height, "pet is half the party width, same height")
+  local pcfg = ns.UnitButton.Cfg(pets[1])
+  check(pcfg.auras.max == 0 and not pcfg.icons.role and not pcfg.icons.status, "pets get no auras / role / status icons")
+  check(pcfg.textMode == pc.textMode and pcfg.overlays == pc.overlays, "pets share the party text and overlay settings")
+  -- the sort moves an owner: its pet moves with it
+  ns.profile.roleOverrides["Zed Pal"] = "TANK"
+  fire("GROUP_ROSTER_UPDATE")
+  check(p1.unit == "party1" and pets[1].unit == "partypet1", "tank override: pet still under its owner")
+  ns.profile.roleOverrides["Zed Pal"] = nil
+  fire("GROUP_ROSTER_UPDATE")
+  -- settings
+  pc.petWidthPct = 80
+  ns.Frames.Refresh("party")
+  check(pets[1]._w == math.floor(pc.width * 0.8 + 0.5), "pet width follows the slider")
+  pc.petWidthPct = 5
+  check(ns.Party.PetWidth() == math.max(20, math.floor(pc.width * 0.2 + 0.5)), "pet width clamped to 20%")
+  pc.petWidthPct = 50
+  pc.showPets = false
+  ns.Frames.Refresh("party")
+  check(not watched[pets[1]] and not pets[1]._shown, "pets off: hidden and unwatched")
+  pc.showPets = true
+  ns.Frames.Refresh("party")
+  check(watched[pets[1]], "pets back on")
+  -- summoning in combat: unit watch shows it, no secure changes needed
+  inCombat = true
+  local unitBefore = pets[1].unit
+  fire("UNIT_PET", "party2")
+  fire("UNIT_PET", secret("party2"))
+  check(pets[1].unit == unitBefore, "UNIT_PET never re-points a button in combat")
+  inCombat = false
+  check(ns.Party.PetUnit("party3") == "partypet3" and ns.Party.PetUnit("player") == nil, "partyN -> partypetN")
+  local function placedNames()
+    local t = {}
+    for _, e in ipairs(ns.Settings.placed) do t[e.name] = true end
+    return t
+  end
+  ns.Settings.Show("party")
+  local onParty = placedNames()
+  check(onParty.partyPets and onParty.petWidth, "pet options on the party page")
+  ns.Settings.Show("raid")
+  check(not placedNames().partyPets, "pet options only on the party page")
+end
+
 -- M4: unlock mode
 inCombat = true
 SlashCmdList.NYTEFRAMES("unlock")

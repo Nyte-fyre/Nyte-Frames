@@ -7,6 +7,7 @@ your player frame, sorted tank, healer, DPS, and grow to the left as groups are 
 
 - Player, target, target of target (and its target), focus, pet, party, raid (25) and boss frames
 - Party and raid columns sorted by role; roles follow the group role picker, talents and raid flags
+- Party pets (Hunter, Warlock) shown left of their owner
 - Heal prediction, absorbs, threat border, range fade, raid marker, leader, ready check / summon / res icons
 - Debuff highlight (dispel tint, bigger boss debuffs) using Blizzard's own aura display, so it works in combat
 - Cast bars with a latency zone; mana tick and five-second-rule sparks on the player power bar

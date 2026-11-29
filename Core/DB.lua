@@ -89,6 +89,8 @@ DB.DEFAULTS = {
       powerHeightPct = 15 }),
     -- party/raid: Blizzard raid-frame scale (~95x45 per member in the reference)
     party = frameDefaults({ width = 95, height = 45, powerHeightPct = 10, spacing = 2,
+      showPets = true,           -- hunter / warlock pets left of their owner
+      petWidthPct = 50,          -- pet frame width as % of the party frame
       -- shift of the whole group from its spot above the player frame; the
       -- reference screenshot has the group frames ~20px above the player frame
       offset = { x = 0, y = 18 },

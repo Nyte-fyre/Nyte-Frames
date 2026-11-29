@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.18.0
+
+- Party pets: Hunter and Warlock pets get a small frame left of their owner, moving with them when the party re-sorts
+- Party page: "Show pets" and a pet width slider (% of the party frame)
+
 ## v0.17.0 (first public release)
 
 - Player, target, target of target (and its target), focus, pet, party, raid (25) and boss frames

@@ -18,7 +18,7 @@ OV.EVENTS = {
   INCOMING_RESURRECT_CHANGED = "UpdateStatus", INCOMING_SUMMON_CHANGED = "UpdateStatus",
 }
 
-local function cfgOf(b) return NF.profile.frames[b.key] end
+local function cfgOf(b) return NF.UnitButton.Cfg(b) end
 
 function OV.Attach(b)
   -- incoming heals and absorbs extend from the end of the health fill;
