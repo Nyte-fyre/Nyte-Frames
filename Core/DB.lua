@@ -306,9 +306,8 @@ function DB.Init()
   if DB.v8 then
     -- NyteCore build 8+: imports from Nyte UI > Profiles run Nyte Frames'
     -- checks (types, ranges) and read old NYTEFRAMES1: strings; a reset
-    -- keeps role overrides. Not repairTypes: NyteCore repairs before
-    -- validate runs, so a wrong-typed import value would be quietly replaced
-    -- instead of refused; adopt() repairs the profile in use anyway.
+    -- keeps role overrides. repairTypes stays off: adopt() already repairs
+    -- the profile in use, and validate refuses wrong-typed import values.
     opts.validate = function(p) return NF.ImportExport.ValidateImport(p) end
     opts.legacyImport = function(str) return NF.ImportExport.LegacyProfile(str) end
     opts.keepOnReset = { "roleOverrides" }

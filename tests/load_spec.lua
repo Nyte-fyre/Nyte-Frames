@@ -1459,6 +1459,10 @@ do
   check(select(1, ndb:ImportProfile("junk", "X")) == nil, "Profiles tab import refuses junk")
   check(select(1, ndb:ImportProfile(ns.NC:Export(badN, "NyteFrames"), "X")) == nil and NyteFramesDB.profiles.X == nil,
     "Profiles tab import refuses bad values")
+  if ns.Movers.V8() then
+    check(select(1, ndb:ImportProfile(ns.NC:Export(badS, "NyteFrames"), "X")) == nil and NyteFramesDB.profiles.X == nil,
+      "Profiles tab import refuses a string from a newer version")
+  end
   check(ndb:ImportProfile(pack({ addon = "NyteFrames", schema = 1, profile = mod, name = "Old" }), "FromFriend") == "FromFriend"
     and NyteFramesDB.profiles.FromFriend.frames.player.width == 250 and DB.ProfileName() ~= "FromFriend",
     "Profiles tab imports an old string as a new profile without switching")

@@ -194,15 +194,21 @@ local function onSingleMoved(key, dragging)
   if key == "player" then
     for _, g in ipairs({ "party", "raid" }) do
       if onDefault(g) then
-        local m, pm = nc.movers[Movers.Id(g)], nc.movers[Movers.Id("player")]
         if dragging then
-          if m and m.overlay and pm and pm.overlay then
-            local c = NF.profile.frames[g]
-            local ox, oy = (c.offset and c.offset.x) or 0, (c.offset and c.offset.y) or 0
-            m.overlay:ClearAllPoints()
-            m.overlay:SetPoint("BOTTOMRIGHT", pm.overlay, "TOPRIGHT", ox, (c.spacing or 2) + oy)
+          local c = NF.profile.frames[g]
+          local ox, oy = (c.offset and c.offset.x) or 0, (c.offset and c.offset.y) or 0
+          if nc.SetMoverOverlayAnchor then
+            nc:SetMoverOverlayAnchor(Movers.Id(g), "BOTTOMRIGHT", Movers.Id("player"), "TOPRIGHT", ox, (c.spacing or 2) + oy)
+          else
+            -- build 8 before SetMoverOverlayAnchor: place the overlay ourselves
+            local m, pm = nc.movers[Movers.Id(g)], nc.movers[Movers.Id("player")]
+            if m and m.overlay and pm and pm.overlay then
+              m.overlay:ClearAllPoints()
+              m.overlay:SetPoint("BOTTOMRIGHT", pm.overlay, "TOPRIGHT", ox, (c.spacing or 2) + oy)
+            end
           end
         else
+          if nc.SetMoverOverlayAnchor then nc:SetMoverOverlayAnchor(Movers.Id(g)) end
           nc:ApplyMover(Movers.Id(g))
         end
       end
