@@ -7,7 +7,7 @@ package-as: NyteFrames
 externals:
   Libs/NyteCore:
     url: https://github.com/Nyte-fyre/NyteCore.git
-    tag: v0.6.0
+    tag: v0.8.0
 
 ignore:
   - tests
