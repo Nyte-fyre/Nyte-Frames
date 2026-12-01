@@ -532,7 +532,9 @@ do
 end
 check(NyteFramesDB and NyteFramesDB.profiles.Default, "default profile created")
 check(ns.DB.DEFAULTS.frames.raid.width == 95 and NyteFramesDB.profiles.Default.frames.raid.width > 0, "raid defaults filled")
-check(NyteFramesProbeDB and NyteFramesProbeDB.static, "probe static recorded")
+check(NyteFramesProbeDB and not NyteFramesProbeDB.enabled and NyteFramesProbeDB.static == nil, "probe is off by default and reads nothing")
+SlashCmdList.NYTEFRAMES("probe on")
+check(NyteFramesProbeDB.enabled and NyteFramesProbeDB.static, "/nf probe on starts it and records the static part")
 check(NyteFramesProbeDB.static.ownTalents and NyteFramesProbeDB.static.ownTalents.total == 3, "own talents bucketed")
 
 -- a fight

@@ -7,6 +7,10 @@
 -- status string ("ok", "secret", "nil", "err") and, for a few harmless
 -- fields, the distinct plain values seen.
 --
+-- Off by default since 0.19: reading secret values to classify them fills
+-- the taint log (thousands of lines a session). /nf probe on starts it,
+-- /nf probe off stops it; the choice is saved.
+--
 -- Saved in NyteFramesProbeDB. Read it offline with tests/read_probe.py.
 local _, NF = ...
 local P = {}
@@ -675,8 +679,13 @@ function P.RecordError(msg)
   if #db.errors < MAX_ERRORS then db.errors[#db.errors + 1] = date("%H:%M:%S") .. " " .. msg end
 end
 
+-- offDefault: 1 once the probe has been switched off by default (0.19);
+-- after that only /nf probe on|off changes `enabled`.
+local OFF_DEFAULT = 1
+local staticDone = false
+
 local function newDB()
-  return { version = PROBE_VERSION, enabled = true, agg = {}, errs = {}, examples = {},
+  return { version = PROBE_VERSION, enabled = false, offDefault = OFF_DEFAULT, agg = {}, errs = {}, examples = {},
     fights = {}, events = {}, inspects = {}, errors = {}, eventCounts = {}, samples = 0, sessions = {} }
 end
 
@@ -686,6 +695,11 @@ function P.Start()
     NyteFramesProbeDB = newDB()
   end
   db = NyteFramesProbeDB
+  if (tonumber(db.offDefault) or 0) < OFF_DEFAULT then
+    -- a file from before 0.19 had it on by default: switch it off once (data kept)
+    db.enabled = false
+    db.offDefault = OFF_DEFAULT
+  end
   for k, v in pairs(newDB()) do if db[k] == nil then db[k] = v end end
   db.sessions[#db.sessions + 1] = { at = time(), addon = NF.VERSION }
   for _, m in ipairs(NF.errors) do P.RecordError(m) end
@@ -702,8 +716,11 @@ function P.Start()
   end
   NF.On("ADDON_ACTION_BLOCKED", blocked)
   NF.On("ADDON_ACTION_FORBIDDEN", blocked)
-  local okS, err = pcall(P.Static)
-  if not okS then NF.Error("probe static", err) end
+  if db.enabled then
+    staticDone = true
+    local okS, err = pcall(P.Static)
+    if not okS then NF.Error("probe static", err) end
+  end
 
   NF.On("PLAYER_REGEN_DISABLED", function() if db.enabled then startFight() end end)
   NF.On("PLAYER_REGEN_ENABLED", function() if db.enabled or fight then endFight() end end)
@@ -768,11 +785,17 @@ function P.Command(rest)
     NF.Print("probe paused. /nf probe on to resume.")
   elseif rest == "on" then
     db.enabled = true
-    NF.Print("probe recording.")
+    if not staticDone and not inCombat then
+      staticDone = true
+      pcall(P.Static)
+    end
+    NF.Print("probe recording (it stays on until /nf probe off).")
   elseif rest == "reset" then
+    local was = db.enabled
     NyteFramesProbeDB = newDB()
     db = NyteFramesProbeDB
-    pcall(P.Static)
+    db.enabled = was
+    if was then pcall(P.Static) end
     NF.Print("probe data cleared.")
   elseif rest == "now" then
     if inCombat then NF.Print("leave combat first.") return end
@@ -794,7 +817,8 @@ function P.Command(rest)
     local ctxs = 0
     for _ in pairs(db.agg) do ctxs = ctxs + 1 end
     NF.Print(string.format("probe %s. %d samples, %d fights, %d inspects, %d contexts, %d errors.",
-      db.enabled and "recording" or "PAUSED", db.samples or 0, #db.fights, #db.inspects, ctxs, #db.errors))
-    print("  It records by itself (out of combat and during every fight). /reload or log out to save.")
+      db.enabled and "recording" or "off", db.samples or 0, #db.fights, #db.inspects, ctxs, #db.errors))
+    print(db.enabled and "  It records out of combat and during every fight. /reload or log out to save."
+      or "  Off by default (it fills the taint log). /nf probe on to record, /nf probe off to stop.")
   end
 end

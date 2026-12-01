@@ -21,6 +21,7 @@
 - Old `NYTEFRAMES1:` strings still import (from `/nf import` and from the Profiles tab); their frame positions are moved over like your own
 - Strings now include frame positions from the shared movers
 - The old Nyte Frames profiles / import window is gone; everything it did is in the Nyte UI Profiles tab or the commands above
+- The API probe is now off by default (it read hidden combat values to classify them, which filled the taint log). `/nf probe on` starts it again and stays on until `/nf probe off`; recorded data is kept
 
 ## v0.18.0
 
