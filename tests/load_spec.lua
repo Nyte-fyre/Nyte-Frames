@@ -1264,14 +1264,21 @@ do
   end
   ns.profile.roleOverrides = { Tanky = "TANK" }
   ns.profile.frames.player.width = 222
+  ns.profile.nyteMovers = ns.profile.nyteMovers or {}
+  ns.profile.nyteMovers["frames:target"] = { x = 311, y = -150 }
   local s = IE.Export(false)
-  check(type(s) == "string" and s:find("^NYTEFRAMES1:") ~= nil, "export string is prefixed NYTEFRAMES1:")
+  check(type(s) == "string" and s:find("^NYTE1:%x+:") ~= nil, "export is a NyteCore string (NYTE1:<checksum>:...)")
+  local raw, kind = ns.NC:Import(s, "NyteFrames")
+  check(raw and kind == "NyteFrames" and raw.frames.player.width == 222, "NyteCore reads it as Nyte Frames' profile")
   local r, err = IE.Decode(s)
   check(r ~= nil, "own export decodes: " .. tostring(err))
-  check(r and r.profile.frames.player.width == 222 and r.profile.frames.player.pos ~= nil, "round trip keeps size and position")
+  check(r and r.profile.frames.player.width == 222, "round trip keeps sizes")
+  check(r and r.profile.nyteMovers and r.profile.nyteMovers["frames:target"].x == 311, "round trip keeps mover positions")
   check(r and next(r.profile.roleOverrides) == nil and not r.hasRoles, "role overrides left out unless asked")
   local r2 = IE.Decode("  " .. IE.Export(true):gsub("(.)", "%1", 1) .. "\n")
   check(r2 and r2.hasRoles and r2.profile.roleOverrides.Tanky == "TANK", "role overrides exported when asked; whitespace ignored")
+  local r2b = IE.Decode(ns.NC.dbs.NyteFrames.ExportProfile(ns.NC.dbs.NyteFrames))
+  check(r2b and r2b.profile.frames.player.width == 222, "a Nyte UI Profiles tab export imports here too")
 
   ns.profile.frames.party.offset.x = -37
   ns.profile.layout.showGrid = true
@@ -1279,15 +1286,26 @@ do
   check(exact and IE.Diff(exact) == 0, "export -> import is exact (no setting lost or changed)")
   ns.profile.layout.showGrid = false
 
-  -- rejects, and nothing changes
+  -- rejects with a clean message, and nothing changes
   local before = DB.Copy(ns.profile)
   local function rejects(str, needle, msg)
-    local res, e = IE.Decode(str)
-    check(res == nil and type(e) == "string" and (not needle or e:find(needle, 1, true)), msg .. ": " .. tostring(e))
+    local ok, res, e = pcall(IE.Decode, str)
+    check(ok and res == nil and type(e) == "string" and (not needle or e:find(needle, 1, true)), msg .. ": " .. tostring(e))
   end
-  rejects("hello", "isn't a Nyte Frames string", "wrong prefix rejected")
-  rejects("NYTEFRAMES2:abc", "format 2", "newer format rejected")
-  rejects("NYTEFRAMES1:" .. s:sub(13, 40), "damaged", "truncated string rejected")
+  rejects("hello", "isn't a Nyte UI export", "not a settings string")
+  rejects("", "paste", "empty paste")
+  rejects("NYTE9:00000000:abc", "newer version", "newer NyteCore format rejected")
+  rejects(s:sub(1, 40), "damaged", "truncated string rejected")
+  rejects(s:sub(1, 20) .. "x" .. s:sub(22), "damaged", "one changed character rejected")
+  rejects(ns.NC:Export({ size = 1 }, "NyteBags"), "for NyteBags", "another Nyte addon's string rejected")
+  rejects("NYTEFRAMES2:abc", "format 2", "old: newer format rejected")
+  rejects("NYTEFRAMES1:abcdef", "damaged", "old: truncated string rejected")
+  local badN = DB.Copy(ns.profile) badN.frames.party.width = "wide"
+  rejects(ns.NC:Export(badN, "NyteFrames"), "frames.party.width", "new: wrong type rejected with its path")
+  local badM = DB.Copy(ns.profile) badM.nyteMovers = { ["frames:player"] = { x = 99999, y = 0 } }
+  rejects(ns.NC:Export(badM, "NyteFrames"), "nyteMovers", "new: bad mover position rejected")
+  local badS = DB.Copy(ns.profile) badS._schema = DB.SCHEMA + 1
+  rejects(ns.NC:Export(badS, "NyteFrames"), "newer Nyte Frames", "new: newer settings version rejected")
   local bad = DB.Copy(ns.profile) bad.frames.party.width = "wide"
   rejects(pack({ addon = "NyteFrames", schema = DB.SCHEMA, profile = bad }), "frames.party.width", "wrong type rejected with its path")
   local bad2 = DB.Copy(ns.profile) bad2.frames.raid.maxColumnsPerRow = 99
@@ -1339,20 +1357,44 @@ do
   ns.NC.dbs.NyteFrames:ResetProfile()
   check(ns.profile.roleOverrides.Tanky == "TANK", "reset from the Nyte UI Profiles tab keeps role overrides too")
 
-  -- window flow
-  ns.Profiles.Show("export")
-  local exported = ns.Profiles.ui.text.edit:GetText()
-  check(exported and exported:find("^NYTEFRAMES1:"), "Export button fills the text box")
-  ns.Profiles.ui.text.edit:SetText("junk")
-  ns.Profiles.DoCheck()
-  check(ns.Profiles.checked == nil and ns.Profiles.ui.status:GetText():find("can't import"), "junk shows an error")
-  ns.Profiles.ui.text.edit:SetText(pack({ addon = "NyteFrames", schema = DB.SCHEMA, profile = mod, name = "FromFriend" }))
-  ns.Profiles.DoCheck()
-  check(ns.Profiles.checked and ns.Profiles.ui.preview:GetText():find("Valid", 1, true), "Check shows a preview")
-  ns.Profiles.ui.name:SetText("FromFriend")
-  ns.Profiles.DoApply("new")
-  check(DB.ProfileName() == "FromFriend", "Save as new from the window")
-  StaticPopupDialogs.NYTEFRAMES_DELETE = nil
+  -- old strings: positions move into NyteCore's movers when applied
+  local legacyProf = DB.Copy(ns.profile)
+  legacyProf.nyteMovers, legacyProf.positionsVersion = nil, nil
+  legacyProf.frames.focus.pos = { point = "CENTER", relPoint = "CENTER", x = 444, y = -99 }
+  local r5 = IE.Decode(pack({ addon = "NyteFrames", schema = DB.SCHEMA, profile = legacyProf, name = "OldShare" }))
+  check(r5 and r5.legacy and IE.Summary(r5):find("OldShare", 1, true), "old NYTEFRAMES1: string still imports, with its name")
+  check(IE.Apply(r5, "current") and ns.profile.nyteMovers["frames:focus"].x == 444, "old string's positions moved into nyteMovers")
+  runTimers()
+
+  -- windows (NyteCore's text window)
+  local tw = IE.ShowExport()
+  check(tw and tw:IsShown() and tw.editBox:GetText():find("^NYTE1:"), "/nf export shows the string in NyteCore's window")
+  SlashCmdList.NYTEFRAMES("export roles")
+  check(IE.Decode(tw.editBox:GetText()).hasRoles, "/nf export roles includes role overrides")
+  SlashCmdList.NYTEFRAMES("import")
+  check(tw:IsShown() and tw.accept:IsShown() and tw.editBox:GetText() == "", "/nf import opens an empty paste box")
+  tw.editBox:SetText("junk")
+  tw.accept._scripts.OnClick(tw.accept)
+  check(tw:IsShown() and tw.status:GetText():find("can't import"), "junk shows an error and the window stays")
+  local fromFriend = DB.Copy(mod) fromFriend.frames.player.width = 270
+  tw.editBox:SetText(ns.NC:Export(fromFriend, "NyteFrames"))
+  tw.accept._scripts.OnClick(tw.accept)
+  check(tw:IsShown() and tw.editBox:GetText():find("Valid", 1, true) and IE.pending, "Check shows a preview in the window")
+  check(ns.profile.frames.player.width ~= 270, "nothing changes before Apply")
+  tw.accept._scripts.OnClick(tw.accept)
+  check(not tw:IsShown() and ns.profile.frames.player.width == 270, "Apply imports into the current profile")
+  runTimers()
+  -- Nyte UI Profiles tab: Import as new profile runs the same checks
+  local ndb = ns.NC.dbs.NyteFrames
+  check(select(1, ndb:ImportProfile("junk", "X")) == nil, "Profiles tab import refuses junk")
+  check(select(1, ndb:ImportProfile(ns.NC:Export(badN, "NyteFrames"), "X")) == nil and NyteFramesDB.profiles.X == nil,
+    "Profiles tab import refuses bad values")
+  check(ndb:ImportProfile(pack({ addon = "NyteFrames", schema = 1, profile = mod, name = "Old" }), "FromFriend") == "FromFriend"
+    and NyteFramesDB.profiles.FromFriend.frames.player.width == 250 and DB.ProfileName() ~= "FromFriend",
+    "Profiles tab imports an old string as a new profile without switching")
+  check(NyteFramesDB.profiles.FromFriend.roleOverrides.Tanky == "TANK", "own role overrides kept on a new profile")
+  DB.Use("FromFriend")
+  check(DB.ProfileName() == "FromFriend" and ns.profile.frames.player.width == 250, "switch to the imported profile")
   SlashCmdList.NYTEFRAMES("profile Main")
   check(DB.ProfileName() == "Main", "/nf profile <name> switches")
   runTimers()

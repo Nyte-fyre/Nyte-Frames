@@ -10,12 +10,17 @@
 - Settings: Nyte Frames' options are now the **Frames** tab of the shared Nyte UI window (`/nyte`). `/nf` still opens it on the Frames tab, and `/nf <command>` works as before. Every option is still there; the debuff highlight options moved from the side panel into a section you can open under the columns
 - Profiles: Nyte Frames' profiles show up in the Nyte UI **Profiles** tab (switch, create, copy, rename, reset, delete, one profile for every Nyte addon). `/nf profiles` opens it. Resetting a profile still keeps your role overrides
 - Saved settings: your existing profiles are used as they are, nothing is converted or removed. Before the first load on this version, a copy of the old settings is kept in `NyteFramesBackupDB`
-- `/nf export` / `/nf import` still use the Nyte Frames window for now
 - Moving frames: unlock mode is now NyteCore's, shared with every Nyte addon: one set of movers, one grid and snap, one Movers tab (`/nyte unlock`, or `/nf unlock` as before). Drag, arrow keys nudge (Shift = 10), right-click resets. Positions are still saved per profile
 - `/nf unlock raid` (or Unlock frames on the Raid page) shows the raid block instead of the party column
 - Your frames stay where they were: saved positions move to the new store once (the old values are kept, and the settings file is backed up again first)
 - The party / raid block still hangs off the player frame until you drag it; once dragged it stays put on its own
 - Sizes are set on the Frames tab (the mover no longer has a resize corner)
+- Settings strings are now Nyte UI strings (`NYTE1:...`), the same ones the Nyte UI Profiles tab makes. They carry a version and a checksum, and a damaged, cut-off or wrong-addon string gives a plain error instead of importing
+- `/nf export` shows the string in the shared copy window; `/nf export roles` adds your role overrides. `/nf import` pastes a string, shows what would change, and Apply puts it into your current profile. The Frames tab has Export... and Import... buttons
+- To keep an import as its own profile, use Nyte UI > Profiles > Import as new profile. It runs the same checks as `/nf import`
+- Old `NYTEFRAMES1:` strings still import (from `/nf import` and from the Profiles tab); their frame positions are moved over like your own
+- Strings now include frame positions from the shared movers
+- The old Nyte Frames profiles / import window is gone; everything it did is in the Nyte UI Profiles tab or the commands above
 
 ## v0.18.0
 

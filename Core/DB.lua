@@ -303,6 +303,12 @@ function DB.Init()
   DB.BackupBeforeMigration()
   local db = NF.NC:NewDB("NyteFrames", DB.DEFAULTS, { schema = DB.SCHEMA, migrations = DB.MIGRATIONS })
   DB.db = db
+  -- Nyte UI > Profiles > "Import as new profile" runs Nyte Frames' checks
+  -- (types, ranges, old NYTEFRAMES1: strings) instead of NyteCore's plain
+  -- migrate + fill. Set on this db object only; NyteCore is unchanged.
+  db.ImportProfile = function(_, str, name)
+    return NF.ImportExport.ImportAsNew(str, name)
+  end
   DB.restoredFromCharacter = db.restoredFromCharacter
   runStoreSteps(db)
   adopt(db)

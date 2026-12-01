@@ -31,8 +31,7 @@ Settings.PAGES = {
 }
 
 ---------------------------------------------------------------------------
--- Small factories on NyteCore widgets, shared with Profiles.lua (both keep
--- their old call shapes).
+-- Small factories on NyteCore widgets (they keep the old call shapes).
 ---------------------------------------------------------------------------
 local function NC() return NF.NC end
 
@@ -245,11 +244,16 @@ local function build(parent)
     NF.Movers.Toggle((current == "raid" or current == "party") and current or nil)
   end)
   widgets.unlock:SetPoint("LEFT", widgets.reset, "RIGHT", 10, 0)
-  widgets.importExport = button(content, L["Import / export..."], 140, function()
+  widgets.export = button(content, L["Export..."], 90, function()
     NF.NC:CloseSettings()
-    NF.Profiles.Show("export")
+    NF.ImportExport.ShowExport()
   end)
-  widgets.importExport:SetPoint("LEFT", widgets.unlock, "RIGHT", 10, 0)
+  widgets.export:SetPoint("LEFT", widgets.unlock, "RIGHT", 10, 0)
+  widgets.import = button(content, L["Import..."], 90, function()
+    NF.NC:CloseSettings()
+    NF.ImportExport.ShowImport()
+  end)
+  widgets.import:SetPoint("LEFT", widgets.export, "RIGHT", 6, 0)
   widgets.note = label(content, L["Blizzard's target-of-target lives inside its target frame, so it stays hidden while Nyte Target is on. Unlock (/nf unlock or /nyte unlock) to drag frames and nudge them with the arrow keys; sizes are set here."], "small", "textDim")
   widgets.note:SetWidth(540)
 end

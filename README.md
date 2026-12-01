@@ -12,7 +12,7 @@ your player frame, sorted tank, healer, DPS, and grow to the left as groups are 
 - Debuff highlight (dispel tint, bigger boss debuffs) using Blizzard's own aura display, so it works in combat
 - Cast bars with a latency zone; mana tick and five-second-rule sparks on the player power bar
 - Level with an Elite / Rare / Boss tag on the player and target frames
-- Drag, resize, grid and snap in `/nf unlock`; profiles with import/export strings
+- Move frames in Nyte UI's shared unlock mode (`/nf unlock` or `/nyte unlock`); profiles and settings strings shared with the other Nyte addons
 - Border thickness, name colors, text formats, textures and fonts (LibSharedMedia)
 - Optional Masque skins for the buff row and cast bar icons
 - Translatable (see `Locales/`)
@@ -24,7 +24,7 @@ your player frame, sorted tank, healer, DPS, and grow to the left as groups are 
 - `/nf role [name] tank|healer|dps|auto` - set a role (or Shift+right-click a party/raid frame)
 - `/nf role refresh` - re-check everyone's talents after a respec
 - `/nf profiles` - switch, copy, rename, delete or reset profiles
-- `/nf export` / `/nf import` - share settings as a `NYTEFRAMES1:` string
+- `/nf export [roles]` / `/nf import` - share exact settings as a Nyte UI string (old `NYTEFRAMES1:` strings still import)
 - `/nf blizzard` - which Blizzard frames are hidden or showing
 - `/nf errors` - errors the addon caught
 

@@ -47,4 +47,3 @@ Config\Settings.lua
 Config\Movers.lua
 Config\RoleMenu.lua
 Config\ImportExport.lua
-Config\Profiles.lua

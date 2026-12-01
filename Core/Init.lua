@@ -143,7 +143,8 @@ NF.HELP = {
   { "/nf perf [seconds]", "profile Nyte Frames' CPU use (default 60s)" },
   { "/nf profiles", "Nyte UI profiles tab (switch, copy, rename, delete, reset)" },
   { "/nf profile [name]", "show the active profile, or switch to [name]" },
-  { "/nf export | import", "share exact settings as a NYTEFRAMES1: string" },
+  { "/nf export [roles]", "copy this profile's exact settings as a string ([roles] adds role overrides)" },
+  { "/nf import", "paste a settings string, preview it, apply it to this profile" },
 }
 
 commands.help = function()
@@ -192,8 +193,12 @@ commands.profile = function(rest)
     ". " .. NF.L["Profiles: %s"]:format(table.concat(NF.DB.List(), ", ")))
 end
 commands.profiles = function() NF.NC:OpenSettings("profiles") end
-commands.export = function() NF.Profiles.Show("export") end
-commands.import = function() NF.Profiles.Show("import") end
+-- strings are NyteCore's (the same as Nyte UI > Profiles > Share); old
+-- NYTEFRAMES1: strings still import
+commands.export = function(rest)
+  NF.ImportExport.ShowExport(((rest or ""):lower():find("role") ~= nil) or nil)
+end
+commands.import = function() NF.ImportExport.ShowImport() end
 
 commands.perf = function(rest) NF.Perf.Command(rest) end
 commands.blizzard = function()
