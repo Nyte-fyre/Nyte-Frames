@@ -14,7 +14,9 @@ SPECS = ["tests/sorting_spec.lua", "tests/roles_spec.lua", "tests/load_spec.lua"
          # load_spec again with a too-old / missing NyteCore (clean disable)
          ("tests/load_spec.lua", "old"), ("tests/load_spec.lua", "missing"),
          # an old (0.18) saved file moving onto NyteCore's NewDB
-         ("tests/load_spec.lua", "migrate")]
+         ("tests/load_spec.lua", "migrate"),
+         # NyteCore before 0.8.0 (build 7): the fallback paths
+         ("tests/load_spec.lua", "build7")]
 
 
 def main():

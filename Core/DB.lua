@@ -301,25 +301,38 @@ end
 function DB.Init()
   if DB.db then return DB.db end
   DB.BackupBeforeMigration()
-  local db = NF.NC:NewDB("NyteFrames", DB.DEFAULTS, { schema = DB.SCHEMA, migrations = DB.MIGRATIONS })
+  DB.v8 = (tonumber(NF.NC.BUILD) or 0) >= 8
+  local opts = { schema = DB.SCHEMA, migrations = DB.MIGRATIONS }
+  if DB.v8 then
+    -- NyteCore build 8+: imports from Nyte UI > Profiles run Nyte Frames'
+    -- checks (types, ranges) and read old NYTEFRAMES1: strings; a reset
+    -- keeps role overrides. Not repairTypes: NyteCore repairs before
+    -- validate runs, so a wrong-typed import value would be quietly replaced
+    -- instead of refused; adopt() repairs the profile in use anyway.
+    opts.validate = function(p) return NF.ImportExport.ValidateImport(p) end
+    opts.legacyImport = function(str) return NF.ImportExport.LegacyProfile(str) end
+    opts.keepOnReset = { "roleOverrides" }
+  end
+  local db = NF.NC:NewDB("NyteFrames", DB.DEFAULTS, opts)
   DB.db = db
-  -- Nyte UI > Profiles > "Import as new profile" runs Nyte Frames' checks
-  -- (types, ranges, old NYTEFRAMES1: strings) instead of NyteCore's plain
-  -- migrate + fill. Set on this db object only; NyteCore is unchanged.
-  db.ImportProfile = function(_, str, name)
-    return NF.ImportExport.ImportAsNew(str, name)
+  if not DB.v8 then
+    -- older NyteCore: Nyte UI > Profiles > "Import as new profile" runs
+    -- Nyte Frames' checks through this override on our own db object
+    db.ImportProfile = function(_, str, name)
+      return NF.ImportExport.ImportAsNew(str, name)
+    end
   end
   DB.restoredFromCharacter = db.restoredFromCharacter
   runStoreSteps(db)
   adopt(db)
   db:RegisterCallback(function(_, event)
-    if event == "reset" and DB.keptRoles and DB.keptRoles ~= db.profile.roleOverrides then
+    if event == "reset" and not DB.v8 and DB.keptRoles and DB.keptRoles ~= db.profile.roleOverrides then
       -- role overrides are about people, not looks: a reset keeps them
-      -- (NyteCore's ResetProfile has no keepOnReset yet)
+      -- (build 8+ does this itself through keepOnReset)
       db.profile.roleOverrides = DB.keptRoles
     end
     adopt(db)
-    if event == "switch" or event == "copy" or event == "reset" then DB.Changed(event) end
+    if event == "switch" or event == "copy" or event == "reset" or event == "import" then DB.Changed(event) end
   end)
   return db
 end

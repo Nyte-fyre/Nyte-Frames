@@ -517,6 +517,13 @@ if NF_TEST_CORE == "migrate" then
   return failed
 end
 
+-- NF_TEST_CORE = "build7": the real NyteCore, reported as build 7, so the
+-- paths for NyteCore before 0.8.0 run (plain movers, keepCorner, the
+-- db.ImportProfile override, the one-button import window).
+if NF_TEST_CORE == "build7" then
+  local realReady = NyteCoreReady
+  NyteCoreReady = function(fn) return realReady(function(nc) nc.BUILD = 7 return fn(nc) end) end
+end
 fire("ADDON_LOADED", "NyteFrames")
 fire("PLAYER_LOGIN")
 runTimers()
@@ -774,6 +781,52 @@ pc.width = pc.width - 20
 ns.Frames.Refresh("party")
 NC:ResetMover("frames:party")
 inGroup = true
+
+-- NyteCore build 8+: growth corners, resize grips, size labels, live follow
+-- (tests/run.py also runs this file with build 7 forced: plain movers)
+if ns.Movers.V8() then
+  check(mover("party").anchor == "BOTTOMRIGHT" and mover("boss").anchor == "BOTTOMLEFT" and mover("player").anchor == nil,
+    "groups save their growth corner, single frames their center")
+  check(mover("player").resize and mover("party").resize and mover("boss").resize and mover("player").onMove,
+    "resize grips on every mover; the player mover tells the groups when it moves")
+  local pcfg = ns.profile.frames.player
+  local pw0, ph0 = pcfg.width, pcfg.height
+  check(NC:SetMoverSize("frames:player", pw0 + 10, ph0 + 4) and pcfg.width == pw0 + 10 and pcfg.height == ph0 + 4,
+    "resizing the player mover sets the Frames tab size")
+  check(mover("player").labelFn("frames:player"):find((pw0 + 10) .. "x" .. (ph0 + 4), 1, true), "mover label shows the size")
+  NC:SetMoverSize("frames:player", 10000, 1)
+  check(pcfg.width == 500 and pcfg.height == 12, "mover resize keeps to the slider ranges: " .. pcfg.width .. "x" .. pcfg.height)
+  pcfg.width, pcfg.height = pw0, ph0
+  ns.Frames.Refresh("player")
+  NC:ResetMover("frames:player")
+  check(ns.profile.nyteMovers["frames:player"] == nil, "player mover back on its default")
+  -- resizing the dragged party block: wider cells, the bottom-right corner stays
+  SlashCmdList.NYTEFRAMES("unlock")
+  local anc = ns.Movers.Anchor("party")
+  local ax0, ay0 = ctr(anc)
+  drag("party", ax0 - 100, ay0)
+  local cx0, cy0 = ctr(anc)
+  local br0x, br0y = cx0 + anc:GetWidth() / 2, cy0 - anc:GetHeight() / 2
+  local pcw = pc.width
+  NC:SetMoverSize("frames:party", anc:GetWidth() + 30, anc:GetHeight())
+  check(pc.width == pcw + 30, "resizing the party block sets the cell width: " .. pc.width)
+  local cx1, cy1 = ctr(anc)
+  check(math.abs(cx1 + anc:GetWidth() / 2 - br0x) < 1 and math.abs(cy1 - anc:GetHeight() / 2 - br0y) < 1,
+    "the party block's bottom-right corner stays put")
+  check(ns.profile.nyteMovers["frames:party"].point == "BOTTOMRIGHT", "party position saved by its bottom-right corner")
+  pc.width = pcw
+  ns.Frames.Refresh("party")
+  NC:ResetMover("frames:party")
+  -- party on its default follows a dragged player frame live
+  local po, pao = mover("player").overlay, mover("party").overlay
+  mover("player").onMove("frames:player", 0, 0, "CENTER", true)
+  check(pao._anchors.BOTTOMRIGHT and pao._anchors.BOTTOMRIGHT.rel == po, "while dragging, the party mover follows the player mover")
+  drag("player", -350, -300)
+  partyOnPlayer("party after the player was dropped")
+  check(pao._anchors.CENTER and pao._anchors.CENTER.rel == anc, "after the drop the party mover sits on its block again")
+  NC:ResetMover("frames:player")
+  SlashCmdList.NYTEFRAMES("lock")
+end
 
 -- M6: raid frames, worked example, roles chain
 local RAIDROSTER = {}
@@ -1276,6 +1329,10 @@ do
   check(r ~= nil, "own export decodes: " .. tostring(err))
   check(r and r.profile.frames.player.width == 222, "round trip keeps sizes")
   check(r and r.profile.nyteMovers and r.profile.nyteMovers["frames:target"].x == 311, "round trip keeps mover positions")
+  ns.profile.nyteMovers["frames:boss"] = { x = 12, y = 34, point = "BOTTOMLEFT" }
+  local rp = IE.Decode(IE.Export(false))
+  check(rp and rp.profile.nyteMovers["frames:boss"].point == "BOTTOMLEFT", "round trip keeps a mover's anchor point")
+  ns.profile.nyteMovers["frames:boss"] = nil
   check(r and next(r.profile.roleOverrides) == nil and not r.hasRoles, "role overrides left out unless asked")
   local r2 = IE.Decode("  " .. IE.Export(true):gsub("(.)", "%1", 1) .. "\n")
   check(r2 and r2.hasRoles and r2.profile.roleOverrides.Tanky == "TANK", "role overrides exported when asked; whitespace ignored")
@@ -1383,6 +1440,17 @@ do
   tw.accept._scripts.OnClick(tw.accept)
   check(tw:IsShown() and tw.editBox:GetText():find("Valid", 1, true) and IE.pending, "Check shows a preview in the window")
   check(ns.profile.frames.player.width ~= 270, "nothing changes before Apply")
+  if ns.Movers.V8() then
+    check(tw.readOnly and tw.buttons[2]:IsShown(), "build 8: a read-only preview with Apply and Back")
+    tw.buttons[2]._scripts.OnClick(tw.buttons[2])
+    check(tw:IsShown() and tw.editBox:GetText():find("^NYTE1:") and not tw.buttons[2]:IsShown(), "Back returns to the pasted string")
+    tw.accept._scripts.OnClick(tw.accept)
+    check(tw.editBox:GetText():find("Valid", 1, true), "Check again shows the preview")
+    check(rawget(ns.DB.db, "ImportProfile") == nil and ns.DB.db.validate ~= nil and ns.DB.db.legacyImport ~= nil,
+      "build 8: NyteCore runs Nyte Frames' checks (no override)")
+  else
+    check(rawget(ns.DB.db, "ImportProfile") ~= nil, "older NyteCore: import override on our db")
+  end
   tw.accept._scripts.OnClick(tw.accept)
   check(not tw:IsShown() and ns.profile.frames.player.width == 270, "Apply imports into the current profile")
   runTimers()
@@ -1614,5 +1682,5 @@ check(#ns.errors == 0, "addon caught errors: " .. table.concat(ns.errors, " | ")
 check(#handlerErrors == 0, "errors reached the error handler: " .. table.concat(handlerErrors, " | "))
 check(#NyteCore.errors == 0, "NyteCore caught errors: " .. table.concat(NyteCore.errors, " | "))
 
-io.write(string.format("load_spec: %s (%d failure(s))\n", failed == 0 and "ok" or "FAILED", failed))
+io.write(string.format("load_spec%s: %s (%d failure(s))\n", NF_TEST_CORE == "build7" and " (NyteCore build 7)" or "", failed == 0 and "ok" or "FAILED", failed))
 return failed

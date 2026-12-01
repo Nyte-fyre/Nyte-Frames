@@ -22,6 +22,13 @@
 - Strings now include frame positions from the shared movers
 - The old Nyte Frames profiles / import window is gone; everything it did is in the Nyte UI Profiles tab or the commands above
 - The API probe is now off by default (it read hidden combat values to classify them, which filled the taint log). `/nf probe on` starts it again and stays on until `/nf probe off`; recorded data is kept
+- With NyteCore 0.8.0 or newer (older NyteCore keeps the behaviour above):
+  - Every mover has a resize grip and W / H boxes. They change the same width and height as the Frames tab (for party, raid and boss: the size of one frame in the block), and the label on the mover shows the size
+  - Party, raid and boss blocks keep their growth corner when they change size, through NyteCore itself
+  - While you drag the player frame, the party / raid block follows it live (until you've dragged the block itself)
+  - Moving the target column re-places the boss stack as soon as you drop it
+  - Import from Nyte UI > Profiles runs Nyte Frames' checks (and reads old NYTEFRAMES1: strings) through NyteCore; resetting a profile keeps role overrides through NyteCore
+  - `/nf import`: the preview is read-only, with Apply and Back (to the pasted string)
 
 ## v0.18.0
 

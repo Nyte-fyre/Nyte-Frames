@@ -140,7 +140,9 @@ local FRAME_EXTRA = {
     return nil, "'" .. p .. "' has unknown value '" .. tostring(x) .. "'"
   end,
 }
--- NyteCore mover positions: { ["frames:<key>"] = { x, y } }
+-- NyteCore mover positions: { ["frames:<key>"] = { x, y [, point] [, scale] } }
+local POINTS = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
+  BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
 local function checkMovers(v, path)
   if type(v) ~= "table" then return nil, "'" .. path .. "' should be a table" end
   local out, n = {}, 0
@@ -154,6 +156,16 @@ local function checkMovers(v, path)
         return nil, "'" .. path .. "." .. id .. "." .. k .. "' is not a valid coordinate"
       end
       c[k] = pos[k]
+    end
+    if pos.point ~= nil then
+      if not POINTS[pos.point] then return nil, "'" .. path .. "." .. id .. ".point' has unknown value '" .. tostring(pos.point) .. "'" end
+      c.point = pos.point
+    end
+    if pos.scale ~= nil then
+      if not finite(pos.scale) or pos.scale < 0.1 or pos.scale > 5 then
+        return nil, "'" .. path .. "." .. id .. ".scale' is not a valid scale"
+      end
+      c.scale = pos.scale
     end
     out[id] = c
   end
@@ -360,9 +372,36 @@ function IE.Apply(result, mode, newName)
   return true
 end
 
--- The Nyte UI Profiles tab's "Import as new profile" for Nyte Frames: the
--- same checks as /nf import, old strings included. Doesn't switch (like
--- NyteCore's own ImportProfile). Returns the profile name, or nil + message.
+-- NyteCore build 8+ NewDB hooks (Core/DB.lua), used by Nyte UI > Profiles.
+-- validate: runs on every import after NyteCore migrated and filled it.
+-- A string without role overrides (filled empty) gets this profile's own,
+-- as /nf import does.
+function IE.ValidateImport(p)
+  local clean, err = IE.ValidateProfile(p)
+  if not clean then return nil, L["invalid settings: %s"]:format(tostring(err)) end
+  if type(clean.roleOverrides) ~= "table" or next(clean.roleOverrides) == nil then
+    clean.roleOverrides = NF.DB.Copy(NF.profile and NF.profile.roleOverrides or {})
+  end
+  return clean
+end
+
+-- legacyImport: an old NYTEFRAMES1: string -> its (checked) profile table.
+function IE.LegacyProfile(str)
+  if type(str) ~= "string" then return nil, L["paste a Nyte Frames string first"] end
+  str = str:gsub("%s+", "")
+  if str:sub(1, #IE.PREFIX) ~= IE.PREFIX then return nil end -- not ours: NyteCore's own message stands
+  local ok, r, err = pcall(IE.DecodeLegacy, str)
+  if not ok then return nil, L["the string is damaged (couldn't read the settings)."] end
+  if not r then return nil, err end
+  local p = r.profile
+  if not r.hasRoles then p.roleOverrides = {} end
+  return p
+end
+
+-- Older NyteCore: the Nyte UI Profiles tab's "Import as new profile" for
+-- Nyte Frames, through an override on our db (Core/DB.lua): the same checks
+-- as /nf import, old strings included. Doesn't switch (like NyteCore's own
+-- ImportProfile). Returns the profile name, or nil + message.
 function IE.ImportAsNew(str, name)
   local n, err = NF.DB.ValidName(name)
   if not n then return nil, err end
@@ -389,39 +428,62 @@ function IE.ShowExport(includeRoles)
   })
 end
 
+local function applyPending()
+  local r = IE.pending
+  if not r then return false, L["check the string first."] end
+  local ok, err = IE.Apply(r, "current")
+  if not ok then return false, err end
+  IE.pending = nil
+  NF.Print(L["imported into '%s'."]:format(NF.DB.ProfileName()))
+  return true
+end
+
 -- Step 2: the preview fills the box; Apply replaces the current profile.
 local function showPreview(result)
   IE.pending = result
-  NF.NC:ShowTextWindow({
+  local opts = {
     title = L["Import into '%s'"]:format(NF.DB.ProfileName()),
     note = L["Apply replaces this profile. To keep it apart: Nyte UI > Profiles > Import as new profile."],
     text = IE.Summary(result),
-    button = L["Apply"],
-    onAccept = function()
-      local r = IE.pending
-      if not r then return false, L["check the string first."] end
-      local ok, err = IE.Apply(r, "current")
-      if not ok then return false, err end
-      IE.pending = nil
-      NF.Print(L["imported into '%s'."]:format(NF.DB.ProfileName()))
-      return true
-    end,
-  })
+  }
+  if NF.Movers.V8() then
+    -- build 8+: a read-only preview with Apply and Back (to the paste box)
+    opts.readOnly = true
+    opts.buttons = {
+      { text = L["Apply"], onClick = applyPending },
+      { text = L["Back"], onClick = function() IE.ShowImport(IE.pendingText) return true, nil, true end },
+    }
+  else
+    opts.button, opts.onAccept = L["Apply"], applyPending
+  end
+  NF.NC:ShowTextWindow(opts)
 end
 
--- Step 1: paste, then Check.
-function IE.ShowImport()
+local function check(text)
+  local result, err = IE.Decode(text)
+  if not result then return false, L["can't import: %s"]:format(tostring(err)) end
+  IE.pendingText = text
+  showPreview(result)
+  if NF.Movers.V8() then
+    -- stay open (now showing the preview)
+    return true, L["looks good. Apply it to the current profile, or close to cancel."], true
+  end
+  return nil -- older NyteCore: not "ok" keeps the window open, now showing the preview
+end
+
+-- Step 1: paste, then Check. text: put back in the box (Back from the preview).
+function IE.ShowImport(text)
   if InCombatLockdown() then NF.Print(L["can't change settings in combat."]) return end
   IE.pending = nil
-  return NF.NC:ShowTextWindow({
+  local opts = {
     title = L["Import Nyte Frames settings"],
     note = L["Paste a string (Ctrl+V), then press Check. Old NYTEFRAMES1: strings work too."],
-    button = L["Check"],
-    onAccept = function(text)
-      local result, err = IE.Decode(text)
-      if not result then return false, L["can't import: %s"]:format(tostring(err)) end
-      showPreview(result)
-      return nil -- not "ok": the window stays open, now showing the preview
-    end,
-  })
+    text = text,
+  }
+  if NF.Movers.V8() then
+    opts.buttons = { { text = L["Check"], onClick = check } }
+  else
+    opts.button, opts.onAccept = L["Check"], check
+  end
+  return NF.NC:ShowTextWindow(opts)
 end

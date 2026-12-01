@@ -16,7 +16,10 @@
 -- (plus the saved offset) and follow it; the boss stack sits above the
 -- target column.
 --
--- Sizes are not part of a mover: they're set on the Frames tab.
+-- With NyteCore build 8+ each mover also has a resize grip (it changes the
+-- same width / height as the Frames tab; for a group, the cell size), groups
+-- save their growth corner, and party / raid follow a dragged player frame
+-- live. Older builds: sizes only on the Frames tab, keepCorner below.
 -- This file also keeps the fake party / raid / boss preview shown while
 -- unlocked out of a group.
 local _, NF = ...
@@ -124,10 +127,110 @@ local function keepCorner(key, ow, oh, w, h)
 end
 
 ---------------------------------------------------------------------------
+-- NyteCore build 8+ mover options: the growth corner as the saved anchor,
+-- a resize grip (sizes go into the same settings as the Frames tab), a
+-- live size label, and dependent groups following the frame they hang off
+-- while it's dragged. Older builds get plain movers (and keepCorner above).
+---------------------------------------------------------------------------
+function Movers.V8()
+  local nc = NC()
+  return nc ~= nil and (tonumber(nc.BUILD) or 0) >= 8
+end
+
+-- the same ranges as the Frames tab sliders
+local MIN_W, MAX_W, MIN_H, MAX_H = 40, 500, 12, 200
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, round(v))) end
+
+local GROWTH_CORNER = { party = "BOTTOMRIGHT", raid = "BOTTOMRIGHT", boss = "BOTTOMLEFT" }
+
+-- Block size (w, h) -> cell size for a group; frame size for a single.
+local function cellSizeFor(key, w, h)
+  local c = NF.profile.frames[key]
+  local sp = c.spacing or 2
+  if key == "party" or key == "raid" then
+    local cols, rows = 1, NF.Party.SIZE
+    if key == "raid" then cols, rows = NF.Raid.PREVIEW_COLS, NF.Raid.COLUMN end
+    return (w - (cols - 1) * sp) / cols, (h - (rows - 1) * sp) / rows
+  elseif key == "boss" then
+    local castH = c.castBar and NF.Boss.CAST_SPACE or 0
+    return w, (h + sp) / NF.Boss.SIZE - castH - sp
+  end
+  return w, h
+end
+
+local function resizeOpts(key)
+  return {
+    minW = 20, minH = 10, maxW = 2000, maxH = 2000,
+    onResize = function(w, h)
+      if InCombatLockdown() then return end
+      local c = NF.profile.frames[key]
+      local cw, ch = cellSizeFor(key, w, h)
+      c.width, c.height = clamp(cw, MIN_W, MAX_W), clamp(ch, MIN_H, MAX_H)
+      NF.Frames.Refresh(key)
+      if NF.Settings and NF.Settings.RefreshIfShown then NF.Settings.RefreshIfShown() end
+    end,
+  }
+end
+
+local function labelFor(key)
+  local c = NF.profile.frames[key]
+  local base = LABELS[key] or key
+  if not c then return base end
+  return string.format("%s  %dx%d", base, c.width or 0, c.height or 0)
+end
+
+-- A group still on its default spot (never dragged) hangs off the player
+-- frame (party / raid) or sits above the target column (boss).
+local function onDefault(key)
+  return Movers.registered[key] ~= nil and NC():GetMoverPosition(Movers.Id(key)) == nil
+end
+
+-- The player frame moved: party / raid on their default follow it, live
+-- while dragging (their overlay follows the player overlay) and for real
+-- once it's dropped. Target / ToT / ToToT moved: the boss stack's default
+-- is measured again once dropped.
+local function onSingleMoved(key, dragging)
+  local nc = NC()
+  if key == "player" then
+    for _, g in ipairs({ "party", "raid" }) do
+      if onDefault(g) then
+        local m, pm = nc.movers[Movers.Id(g)], nc.movers[Movers.Id("player")]
+        if dragging then
+          if m and m.overlay and pm and pm.overlay then
+            local c = NF.profile.frames[g]
+            local ox, oy = (c.offset and c.offset.x) or 0, (c.offset and c.offset.y) or 0
+            m.overlay:ClearAllPoints()
+            m.overlay:SetPoint("BOTTOMRIGHT", pm.overlay, "TOPRIGHT", ox, (c.spacing or 2) + oy)
+          end
+        else
+          nc:ApplyMover(Movers.Id(g))
+        end
+      end
+    end
+  elseif not dragging and (key == "target" or key == "targettarget" or key == "targettargettarget") then
+    if onDefault("boss") then Movers.Sync("boss") end
+  end
+end
+
+local function moverOpts(key)
+  if not Movers.V8() then return nil end
+  local opts = {
+    resize = resizeOpts(key),
+    labelFn = function() return labelFor(key) end,
+  }
+  if GROWTH_CORNER[key] then
+    opts.anchor = GROWTH_CORNER[key]
+  else
+    opts.onMove = function(_, _, _, _, dragging) onSingleMoved(key, dragging) end
+  end
+  return opts
+end
+
+---------------------------------------------------------------------------
 -- Registration
 ---------------------------------------------------------------------------
 local function register(key, frame)
-  local ok, err = NC():RegisterMover(frame, Movers.Id(key), defaultPoint(key), LABELS[key] or key, NF.DB.db)
+  local ok, err = NC():RegisterMover(frame, Movers.Id(key), defaultPoint(key), LABELS[key] or key, NF.DB.db, moverOpts(key))
   if not ok then NF.Error("mover " .. key, err) return end
   Movers.registered[key] = frame
 end
@@ -149,7 +252,10 @@ function Movers.Sync(key)
     local a = Movers.Anchor(key)
     local w, h = Movers.GroupSize(key)
     local ow, oh = a:GetWidth(), a:GetHeight()
-    if a.nfSized and (round(ow) ~= round(w) or round(oh) ~= round(h)) then keepCorner(key, ow, oh, w, h) end
+    -- build 8+ saves the growth corner itself (opts.anchor), so it stays put
+    if a.nfSized and not Movers.V8() and (round(ow) ~= round(w) or round(oh) ~= round(h)) then
+      keepCorner(key, ow, oh, w, h)
+    end
     a:SetSize(w, h)
     a.nfSized = true
     register(key, a)
