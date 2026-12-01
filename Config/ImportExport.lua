@@ -266,7 +266,7 @@ end
 
 function IE.Summary(result)
   local lines = {}
-  lines[1] = "|cff8be28b" .. L["Valid."] .. "|r " .. (result.schema < NF.DB.SCHEMA
+  lines[1] = NF.Media.Wrap("ok", L["Valid."]) .. " " .. (result.schema < NF.DB.SCHEMA
     and L["'%s' from Nyte Frames %s (settings v%s, upgraded)."] or L["'%s' from Nyte Frames %s (settings v%s)."])
     :format(result.name or "?", tostring(result.version), tostring(result.schema))
   local on = {}

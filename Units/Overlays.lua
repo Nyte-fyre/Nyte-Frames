@@ -7,7 +7,6 @@ local OV = {}
 NF.Overlays = OV
 
 local Plain, Try, IsSecret = NF.Compat.Plain, NF.Compat.Try, NF.Compat.IsSecret
-local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 OV.EVENTS = {
   UNIT_HEAL_PREDICTION = "UpdateBars", UNIT_ABSORB_AMOUNT_CHANGED = "UpdateBars",
@@ -25,10 +24,10 @@ function OV.Attach(b)
   -- the health bar clips them so they never spill past the frame
   pcall(b.health.SetClipsChildren, b.health, true)
   b.healPred = CreateFrame("StatusBar", nil, b.health)
-  b.healPred:SetStatusBarTexture(FLAT)
+  b.healPred:SetStatusBarTexture(NF.Media.Flat())
   b.healPred:SetStatusBarColor(0.35, 0.95, 0.45, 0.55)
   b.absorb = CreateFrame("StatusBar", nil, b.health)
-  b.absorb:SetStatusBarTexture(FLAT)
+  b.absorb:SetStatusBarTexture(NF.Media.Flat())
   b.absorb:SetStatusBarColor(0.85, 0.92, 1, 0.55)
   OV.Anchor(b)
 
@@ -99,12 +98,11 @@ end
 function OV.UpdateThreat(b)
   local on = cfgOf(b).overlays.threat
   local status = on and Plain(Try(UnitThreatSituation, b.unit)) or nil
-  local r, g, bl = 0, 0, 0
   if type(status) == "number" and status >= 1 and GetThreatStatusColor then
     local ok, cr, cg, cb = pcall(GetThreatStatusColor, status)
-    if ok and cr then r, g, bl = cr, cg, cb end
+    if ok and cr then NF.NC:SetBorderColor(b, cr, cg, cb, 1) return end
   end
-  for _, e in ipairs(b.borders) do e:SetVertexColor(r, g, bl, 1) end
+  NF.NC:SetBorderColor(b, "border")
 end
 
 function OV.UpdateRange(b)

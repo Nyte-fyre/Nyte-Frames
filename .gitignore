@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 docs/probe-raw.md
 docs/
+# NyteCore is pulled in at build time (.pkgmeta externals); locally a junction to ../NyteCore.
+Libs/NyteCore

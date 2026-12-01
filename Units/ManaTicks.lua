@@ -15,7 +15,6 @@ local MT = {}
 NF.ManaTicks = MT
 
 local Plain, Try = NF.Compat.Plain, NF.Compat.Try
-local FLAT = "Interface\\Buttons\\WHITE8X8"
 
 MT.TICK = 2.0          -- classic regen tick
 MT.FIVE = 5.0          -- five-second rule
@@ -38,10 +37,10 @@ end
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
-local function makeSpark(layer, r, g, b)
+local function makeSpark(layer, token)
   local s = layer:CreateTexture(nil, "OVERLAY", nil, 7)
-  s:SetTexture(FLAT)
-  s:SetVertexColor(r, g, b, 0.95)
+  s:SetTexture(NF.Media.Flat())
+  s:SetVertexColor(NF.Media.Color(token, 0.95))
   s:Hide()
   local ag = s:CreateAnimationGroup()
   local move = ag and ag:CreateAnimation("Translation")
@@ -59,15 +58,15 @@ function MT.Attach(b)
   layer:SetFrameLevel(b:GetFrameLevel() + 4) -- above the bars, under the text
   pcall(layer.SetClipsChildren, layer, true)
   b.manaLayer = layer
-  b.manaTick = makeSpark(layer, 1, 1, 1)
+  b.manaTick = makeSpark(layer, "text")
   if b.manaTick.ag then b.manaTick.ag:SetLooping("REPEAT") end
-  b.fiveRule = makeSpark(layer, 1, 0.82, 0.2)
+  b.fiveRule = makeSpark(layer, "gold")
   if b.fiveRule.ag then
     b.fiveRule.ag:SetScript("OnFinished", function() b.fiveRule:Hide() MT.Refresh() end)
   end
   b.manaCost = layer:CreateTexture(nil, "OVERLAY", nil, 6)
-  b.manaCost:SetTexture(FLAT)
-  b.manaCost:SetVertexColor(0, 0, 0, 0.45)
+  b.manaCost:SetTexture(NF.Media.Flat())
+  b.manaCost:SetVertexColor(NF.Media.Color("border", 0.45))
   b.manaCost:Hide()
 end
 

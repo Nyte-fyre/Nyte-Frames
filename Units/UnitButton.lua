@@ -117,7 +117,7 @@ end
 ---------------------------------------------------------------------------
 local function edge(parent, layer)
   local t = parent:CreateTexture(nil, layer or "BORDER")
-  t:SetTexture(NF.Media.FLAT)
+  t:SetTexture(NF.Media.Flat())
   return t
 end
 
@@ -128,6 +128,14 @@ UB.UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_M
   "INCOMING_RESURRECT_CHANGED", "INCOMING_SUMMON_CHANGED",
   "UNIT_LEVEL", "UNIT_CLASSIFICATION_CHANGED" }
 UB.all = {}
+
+-- Backdrop and border through NyteCore's StyleFrame (restyles in place;
+-- NyteCore defers it for this secure button in combat). b.borders keeps the
+-- four edge textures for code that reads them.
+function UB.Style(b)
+  NF.NC:StyleFrame(b, { bg = "unitBg", border = "border", borderSize = UB.BorderSize() })
+  b.borders = b.nyteStyle and b.nyteStyle.edges or {}
+end
 
 -- key = settings key ("party"); globalName defaults to NyteFrames_<key>;
 -- cfgFn (optional) supplies settings for buttons without their own page
@@ -143,24 +151,14 @@ function UB.Create(key, unit, globalName, cfgFn)
   b:SetFrameStrata("LOW")
   b:SetClampedToScreen(true)
 
-  b.bg = edge(b, "BACKGROUND")
-  b.bg:SetAllPoints()
-  b.bg:SetVertexColor(0.06, 0.06, 0.07, 0.9)
-  -- black border (thickness set in Layout: general.borderSize)
-  b.borders = {}
-  for i, pts in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
-                         { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-    local t = edge(b, "OVERLAY")
-    t:SetVertexColor(0, 0, 0, 1)
-    t:SetPoint(pts[1])
-    t:SetPoint(pts[2])
-    b.borders[i] = t
-  end
+  -- The NyteCore backdrop (unitBg fill + pixel-snapped border) comes from
+  -- UB.Style in Layout, after the scripts below are set: SetScript would
+  -- drop the OnShow hook NyteCore adds to re-measure the border.
 
   b.health = CreateFrame("StatusBar", nil, b)
   -- a fill texture must exist before Overlays anchors to it (a StatusBar has
   -- none until SetStatusBarTexture; anchoring to nil pins to the bar's edge)
-  b.health:SetStatusBarTexture(NF.Media.FLAT)
+  b.health:SetStatusBarTexture(NF.Media.Flat())
   b.health.bg = edge(b.health, "BACKGROUND")
   b.health.bg:SetAllPoints()
   b.power = CreateFrame("StatusBar", nil, b)
@@ -179,15 +177,14 @@ function UB.Create(key, unit, globalName, cfgFn)
   -- dark plate behind the level so a red/green level stays readable on a
   -- bar of the same color (hostile red, friendly green)
   b.levelBg = b.textLayer:CreateTexture(nil, "ARTWORK")
-  b.levelBg:SetTexture(NF.Media.FLAT)
-  b.levelBg:SetVertexColor(0, 0, 0, 0.45) -- opacity from levelPlate in UpdateLevel
+  b.levelBg:SetTexture(NF.Media.Flat())
+  b.levelBg:SetVertexColor(NF.Media.Color("border", 0.45)) -- opacity from levelPlate in UpdateLevel
   b.levelBg:SetPoint("TOPLEFT", b.levelText, "TOPLEFT", -3, 2)
   b.levelBg:SetPoint("BOTTOMRIGHT", b.levelText, "BOTTOMRIGHT", 3, -2)
   b.levelBg:Hide()
   for _, fs in ipairs({ b.nameText, b.healthText, b.powerText, b.levelText }) do
     fs:SetWordWrap(false)
-    fs:SetShadowOffset(1, -1)
-    fs:SetShadowColor(0, 0, 0, 1)
+    NF.Media.Shadow(fs)
   end
   b.nameText:SetJustifyH("LEFT")
   b.levelText:SetJustifyH("LEFT")
@@ -212,7 +209,7 @@ function UB.Create(key, unit, globalName, cfgFn)
   b.roleIcon:SetSize(12, 12)
   b.roleIcon:Hide()
   b.roleText = b.textLayer:CreateFontString(nil, "OVERLAY")
-  b.roleText:SetShadowOffset(1, -1)
+  NF.Media.Shadow(b.roleText)
   b.roleText:Hide()
 
   NF.Overlays.Attach(b)
@@ -265,8 +262,15 @@ function UB.BorderSize()
   return math.max(1, math.min(4, math.floor(n)))
 end
 
--- Fixed name colors (class / reaction are worked out per unit)
-UB.NAME_COLORS = { white = { 1, 1, 1 }, black = { 0, 0, 0 }, gold = { 1, 0.82, 0 }, gray = { 0.75, 0.75, 0.75 } }
+-- Fixed name colors (class / reaction are worked out per unit): NyteCore
+-- style tokens, except gray, which has no token (textDim is darker).
+UB.NAME_COLORS = { white = "text", black = "border", gold = "gold", gray = { 0.75, 0.75, 0.75 } }
+
+function UB.NameColor(mode)
+  local c = UB.NAME_COLORS[mode] or UB.NAME_COLORS.white
+  if type(c) == "string" then return NF.Media.Color(c) end
+  return c[1], c[2], c[3], 1
+end
 
 function UB.Layout(b)
   local cfg, g = cfgOf(b), general()
@@ -281,9 +285,8 @@ function UB.Layout(b)
   end)
 
   local bs = UB.BorderSize()
-  for i, t in ipairs(b.borders) do
-    if i <= 2 then t:SetHeight(bs) else t:SetWidth(bs) end
-  end
+  UB.Style(b)
+  if b.unit then NF.Overlays.UpdateThreat(b) end -- restyling resets the border color
   local inner = h - 2 * bs
   local powerH = (pct > 0) and math.max(1, math.floor(inner * pct / 100 + 0.5)) or 0
   local gap = powerH > 0 and 1 or 0
@@ -304,16 +307,16 @@ function UB.Layout(b)
 
   local size = g.fontSize or 11
   if h >= 50 then size = size + 1 end
-  b.nameText:SetFont(font, size, "")
-  b.healthText:SetFont(font, size, "")
-  b.powerText:SetFont(font, math.max(8, size - 2), "")
-  b.levelText:SetFont(font, size, "OUTLINE")
+  b.nameText:SetFont(font, size, NF.Media.Style().fontOutline)
+  b.healthText:SetFont(font, size, NF.Media.Style().fontOutline)
+  b.powerText:SetFont(font, math.max(8, size - 2), NF.Media.Style().fontOutline)
+  b.levelText:SetFont(font, size, NF.Media.NUMBER_OUTLINE)
 
   NF.Overlays.Layout(b, w, h)
   if b.key == "player" and NF.ManaTicks then NF.ManaTicks.Layout(b) end
   b.roleIcon:ClearAllPoints()
   b.roleIcon:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -2, -2)
-  b.roleText:SetFont(font, math.max(8, size - 2), "")
+  b.roleText:SetFont(font, math.max(8, size - 2), NF.Media.Style().fontOutline)
   b.roleText:ClearAllPoints()
   b.roleText:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -3, -2)
 
@@ -413,14 +416,14 @@ function UB.UpdateColors(b)
   elseif mode == "reaction" then
     b.nameText:SetTextColor(rc[1], rc[2], rc[3])
   else
-    local c = UB.NAME_COLORS[mode] or UB.NAME_COLORS.white
-    b.nameText:SetTextColor(c[1], c[2], c[3])
+    local r2, g2, b2 = UB.NameColor(mode)
+    b.nameText:SetTextColor(r2, g2, b2)
   end
   -- a dark name needs a light shadow to stay readable on dark bars
   if mode == "black" then
-    b.nameText:SetShadowColor(1, 1, 1, 0.35)
+    b.nameText:SetShadowColor(NF.Media.Color("text", 0.35))
   else
-    b.nameText:SetShadowColor(0, 0, 0, 1)
+    b.nameText:SetShadowColor(NF.Media.Color("border"))
   end
 end
 
@@ -522,7 +525,7 @@ function UB.UpdateLevel(b)
     b.levelText:SetText(text)
     b.levelText:Show()
     local a = math.max(0, math.min(100, tonumber(cfgOf(b).levelPlate) or 45)) / 100
-    b.levelBg:SetVertexColor(0, 0, 0, a)
+    b.levelBg:SetVertexColor(NF.Media.Color("border", a))
     b.levelBg:SetShown(a > 0)
     local okW, sw = pcall(b.levelText.GetStringWidth, b.levelText)
     lw = (okW and type(sw) == "number") and math.ceil(sw) + 8 or 0

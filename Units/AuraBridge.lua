@@ -293,7 +293,7 @@ local function makeIcon(row, i)
   local f = CreateFrame("Frame", nil, row)
   f.tex = f:CreateTexture(nil, "ARTWORK")
   f.tex:SetAllPoints()
-  f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  NF.NC:StyleIcon(f.tex, { noInset = true }) -- trim only; Masque re-skins it when loaded
   local okCd, cd = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
   if okCd and cd then
     cd:SetAllPoints()
@@ -303,7 +303,7 @@ local function makeIcon(row, i)
     f.cd = cd
   end
   f.count = f:CreateFontString(nil, "OVERLAY")
-  f.count:SetFont(NF.Media.Font(NF.profile.general.font), 10, "OUTLINE")
+  f.count:SetFont(NF.Media.Font(NF.profile.general.font), NF.Media.Size("small"), NF.Media.NUMBER_OUTLINE)
   f.count:SetPoint("BOTTOMRIGHT", 1, 0)
   f:EnableMouse(true)
   f:SetScript("OnEnter", tooltip)

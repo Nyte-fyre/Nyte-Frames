@@ -8,7 +8,6 @@ local CB = {}
 NF.CastBar = CB
 
 local Plain, Try, IsSecret = NF.Compat.Plain, NF.Compat.Try, NF.Compat.IsSecret
-local FLAT = "Interface\\Buttons\\WHITE8X8"
 local HEIGHT = 14
 
 CB.COLOR_CAST = { 1.0, 0.78, 0.25 }
@@ -125,18 +124,21 @@ end
 function CB.Create(b)
   local bar = CreateFrame("StatusBar", nil, b)
   bar.unit = b.unit
-  bar:SetStatusBarTexture(FLAT)
-  local bg = bar:CreateTexture(nil, "BACKGROUND")
-  bg:SetTexture(FLAT)
-  bg:SetPoint("TOPLEFT", -1, 1)
-  bg:SetPoint("BOTTOMRIGHT", 1, -1)
-  bg:SetVertexColor(0, 0, 0, 0.85)
+  bar:SetStatusBarTexture(NF.Media.Flat())
+  -- NyteCore backdrop one pixel outside the bar: a sibling under the bar
+  -- (a child would draw over it)
+  bar:SetFrameLevel(b:GetFrameLevel() + 2)
+  bar.backdrop = CreateFrame("Frame", nil, b)
+  bar.backdrop:SetFrameLevel(b:GetFrameLevel() + 1)
+  bar.backdrop:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
+  bar.backdrop:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
+  NF.NC:StyleFrame(bar.backdrop, { bg = "unitBg", border = "border" })
   -- the icon sits in its own small frame so Masque can skin it
   bar.iconFrame = CreateFrame("Frame", nil, bar)
   bar.iconFrame:SetPoint("RIGHT", bar, "LEFT", -2, 0)
   bar.icon = bar.iconFrame:CreateTexture(nil, "ARTWORK")
   bar.icon:SetAllPoints()
-  bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  NF.NC:StyleIcon(bar.icon, { noInset = true }) -- trim only; Masque re-skins it when loaded
   NF.Skin.Add("Cast Bars", bar.iconFrame, { Icon = bar.icon }, "Action")
   bar.text = bar:CreateFontString(nil, "OVERLAY")
   bar.text:SetPoint("LEFT", 3, 0)
@@ -147,13 +149,13 @@ function CB.Create(b)
     bar.latencyLayer = CreateFrame("Frame", nil, bar)
     bar.latencyLayer:SetAllPoints(bar)
     bar.latency = bar.latencyLayer:CreateTexture(nil, "OVERLAY")
-    bar.latency:SetTexture(FLAT)
-    bar.latency:SetVertexColor(1, 0.15, 0.1, 0.55)
+    bar.latency:SetTexture(NF.Media.Flat())
+    bar.latency:SetVertexColor(NF.Media.Color("danger", 0.55))
     bar.latency:Hide()
   end
   bar.time = bar:CreateFontString(nil, "OVERLAY")
   bar.time:SetPoint("RIGHT", -3, 0)
-  for _, fs in ipairs({ bar.text, bar.time }) do fs:SetShadowOffset(1, -1) end
+  for _, fs in ipairs({ bar.text, bar.time }) do NF.Media.Shadow(fs) end
   bar:Hide()
   bar:SetScript("OnUpdate", onUpdate) -- runs only while a cast is showing
   bar:SetScript("OnEvent", function(self, event)
@@ -182,8 +184,9 @@ function CB.Layout(b)
   bar.iconFrame:SetSize(icon, icon)
   NF.Skin.Resize(bar.iconFrame)
   local font = NF.Media.Font(NF.profile.general.font)
-  bar.text:SetFont(font, 10, "")
-  bar.time:SetFont(font, 10, "")
+  local small = NF.Media.Size("small")
+  bar.text:SetFont(font, small, NF.Media.Style().fontOutline)
+  bar.time:SetFont(font, small, NF.Media.Style().fontOutline)
   bar.text:SetWidth(math.max(10, w - icon - 40))
   bar:SetStatusBarTexture(NF.Media.Texture(NF.profile.general.texture))
   b.castBarSpace = cfg.castBar and (HEIGHT + 4) or 0

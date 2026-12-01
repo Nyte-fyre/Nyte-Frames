@@ -7,7 +7,6 @@ local L = NF.L
 local Settings = {}
 NF.Settings = Settings
 
-local FLAT = "Interface\\Buttons\\WHITE8X8"
 local window, current
 local widgets = {}
 
@@ -23,33 +22,32 @@ Settings.PAGES = {
   { key = "pet", label = L["Pet"] },
 }
 
-local function label(parent, text, size)
-  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  if size then fs:SetFont(STANDARD_TEXT_FONT, size, "") end
-  fs:SetText(text)
-  fs:SetJustifyH("LEFT")
-  return fs
+-- Text in the NyteCore font. size: "title" / "section" / "small" (or nil
+-- for body); color: a style color name (default text).
+local function label(parent, text, size, color)
+  return NF.NC:CreateText(parent, text, size, color)
 end
 
-local function flatBG(f, r, g, b, a)
-  local t = f:CreateTexture(nil, "BACKGROUND")
-  t:SetTexture(FLAT)
-  t:SetAllPoints()
-  t:SetVertexColor(r, g, b, a)
-  return t
+-- NyteCore backdrop: a style color fill (default "bg") with the 1 px border.
+local function flatBG(f, color, alpha)
+  NF.NC:StyleFrame(f, { bg = color or "bg", alpha = alpha })
+  return f.nyteStyle and f.nyteStyle.bg
 end
 
+-- NyteCore button states (normal / hover / pressed / selected / disabled).
+-- b.selected + b:Refresh() marks the active page tab.
 local function button(parent, text, w, onClick)
   local b = CreateFrame("Button", nil, parent)
-  b:SetSize(w, 22)
-  b.bg = flatBG(b, 0.18, 0.18, 0.22, 1)
+  b:SetSize(w, NF.Media.Style().buttonHeight)
+  NF.NC:StyleFrame(b, { bg = "button" })
   b.text = label(b, text)
   b.text:SetPoint("CENTER")
-  b:SetScript("OnEnter", function(self) self.bg:SetVertexColor(0.28, 0.26, 0.38, 1) end)
-  b:SetScript("OnLeave", function(self) self:Refresh() end)
+  b.text:SetJustifyH("CENTER")
+  b.nyteText = b.text
+  NF.NC:ApplyButtonStates(b)
   b.Refresh = function(self)
-    if self.selected then self.bg:SetVertexColor(0.42, 0.36, 0.75, 1)
-    else self.bg:SetVertexColor(0.18, 0.18, 0.22, 1) end
+    self.nyteSelected = self.selected and true or false
+    self:NyteRefresh()
   end
   b:SetScript("OnClick", onClick)
   return b
@@ -57,18 +55,20 @@ end
 
 local function checkbox(parent, text, get, set)
   local c = CreateFrame("Button", nil, parent)
-  c:SetSize(220, 20)
+  c:SetSize(220, NF.Media.Style().rowHeight)
   c.box = CreateFrame("Frame", nil, c)
   c.box:SetSize(16, 16)
   c.box:SetPoint("LEFT")
-  flatBG(c.box, 0.1, 0.1, 0.12, 1)
+  flatBG(c.box, "bgAlt")
   c.mark = c.box:CreateTexture(nil, "ARTWORK")
-  c.mark:SetTexture(FLAT)
+  c.mark:SetTexture(NF.Media.Flat())
   c.mark:SetPoint("TOPLEFT", 3, -3)
   c.mark:SetPoint("BOTTOMRIGHT", -3, 3)
-  c.mark:SetVertexColor(0.55, 0.49, 1, 1)
+  c.mark:SetVertexColor(NF.Media.Color("accent"))
   c.text = label(c, text)
-  c.text:SetPoint("LEFT", c.box, "RIGHT", 6, 0)
+  c.text:SetPoint("LEFT", c.box, "RIGHT", NF.Media.Style().gap, 0)
+  c:SetScript("OnEnter", function(self) NF.NC:SetBorderColor(self.box, "accent") end)
+  c:SetScript("OnLeave", function(self) NF.NC:SetBorderColor(self.box, "border") end)
   c.Refresh = function(self) self.mark:SetShown(get() and true or false) end
   c:SetScript("OnClick", function(self) set(not get()) self:Refresh() end)
   return c
@@ -81,11 +81,11 @@ local function slider(parent, text, min, max, step, get, set)
   s:SetMinMaxValues(min, max)
   s:SetValueStep(step)
   s:SetObeyStepOnDrag(true)
-  flatBG(s, 0.1, 0.1, 0.12, 1)
-  s:SetThumbTexture(FLAT)
+  flatBG(s, "bgAlt")
+  s:SetThumbTexture(NF.Media.Flat())
   local thumb = s:GetThumbTexture()
   thumb:SetSize(8, 16)
-  thumb:SetVertexColor(0.55, 0.49, 1, 1)
+  thumb:SetVertexColor(NF.Media.Color("accent"))
   s.label = label(s, text)
   s.label:SetPoint("BOTTOMLEFT", s, "TOPLEFT", 0, 3)
   s.value = label(s, "")
@@ -164,10 +164,10 @@ local function build()
     end
   end)
   window:SetClampedToScreen(true)
-  flatBG(window, 0.05, 0.05, 0.07, 0.96)
+  flatBG(window, "bg")
   tinsert(UISpecialFrames, "NyteFramesSettings") -- Escape closes it
 
-  local title = label(window, "Nyte Frames  |cff888888v" .. NF.VERSION .. "|r", 14)
+  local title = label(window, "Nyte Frames  " .. NF.Media.Wrap("textDim", "v" .. NF.VERSION), "title")
   title:SetPoint("TOPLEFT", 14, -12)
   local close = button(window, "X", 22, function() window:Hide() end)
   close:SetPoint("TOPRIGHT", -8, -8)
@@ -267,14 +267,14 @@ local function build()
   hl:SetSize(310, 236)
   hl:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
   hl:EnableMouse(true)
-  flatBG(hl, 0.05, 0.05, 0.07, 0.96)
+  flatBG(hl, "bg")
   hl:Hide()
   widgets.hlPanel = hl
   local function auraChanged()
     NF.AuraBridge.ScheduleGroup()
     pcall(NF.AuraBridge.LayoutTarget)
   end
-  local hlTitle = label(hl, L["Debuff highlight"], 13)
+  local hlTitle = label(hl, L["Debuff highlight"], "section")
   hlTitle:SetPoint("TOPLEFT", 12, -10)
   hl.title = hlTitle
   local hlClose = button(hl, "X", 22, function() hl:Hide() end)
@@ -309,7 +309,7 @@ local function build()
     function() return cfg().auras.onlyDispellable end,
     function(v) cfg().auras.onlyDispellable = v auraChanged() end)
   widgets.hlOnlyDispel:SetPoint("TOPLEFT", 12, -188)
-  local hlNote = label(hl, L["|cff888888By debuff type, not spell name: the game hides which spell it is from addons in combat.|r"], 10)
+  local hlNote = label(hl, L["By debuff type, not spell name: the game hides which spell it is from addons in combat."], "small", "textDim")
   hlNote:SetWidth(286)
   hl.note = hlNote
   widgets.hlButton = button(window, L["Debuff highlight..."], 170, function()
@@ -363,7 +363,7 @@ local function build()
     function(v) cfg().maxColumnsPerRow = v NF.Raid.Apply() end)
   widgets.columns:SetPoint("TOPLEFT", 14, py - 302)
 
-  local note = label(window, L["|cff888888Blizzard's target-of-target lives inside its target frame, so it stays hidden while Nyte Target is on. Unlock (/nf unlock) to drag, resize from the corner, nudge with arrow keys and use the grid.|r"], 10)
+  local note = label(window, L["Blizzard's target-of-target lives inside its target frame, so it stays hidden while Nyte Target is on. Unlock (/nf unlock) to drag, resize from the corner, nudge with arrow keys and use the grid."], "small", "textDim")
   note:SetWidth(470)
   window.note = note
   window.columnsTop = py - 32

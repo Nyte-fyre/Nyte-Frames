@@ -4,11 +4,14 @@ NF.ADDON = ADDON
 NF.VERSION = "0.18.0"
 _G.NyteFrames = NF -- for /dump and other addons; nothing secure reads it
 
-local PREFIX = "|cff8a7dffNyte Frames|r: "
+-- Chat prefix in the suite accent (NyteCore's style.hex.accent). Chat can
+-- print before NyteCore is ready, so the same accent is the fallback.
+local ACCENT_FALLBACK = "ff8a7dff"
 function NF.Print(...)
   local parts = {}
   for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
-  print(PREFIX .. table.concat(parts, " "))
+  local hex = NF.NC and NF.NC.style.hex.accent or ACCENT_FALLBACK
+  print("|c" .. hex .. "Nyte Frames|r: " .. table.concat(parts, " "))
 end
 
 -- Errors the addon caught itself (pcall'd handlers). Shown by /nf errors and
@@ -74,15 +77,47 @@ end)
 NF.On("ADDON_LOADED", function(_, name)
   if name ~= ADDON then return end
   NF.DB.Init()
-  NF.Media.Init()
 end)
 
-NF.On("PLAYER_LOGIN", function()
+-- NyteCore is embedded in Libs\NyteCore (the newest copy of any Nyte addon
+-- runs). It holds its election at PLAYER_LOGIN, so nothing here reads the
+-- NyteCore global directly: startup waits for NyteCoreReady and checks the
+-- API level this addon was written against. Too old or missing: one chat
+-- line, no frames, no events, and Blizzard's frames stay as they are.
+NF.NYTECORE_API_NEEDED = 1
+
+-- Turns the addon off for this session. /nf then only repeats the reason.
+function NF.Disable(msg)
+  NF.disabled = msg
+  NF.Print(msg)
+  frame:UnregisterAllEvents()
+  for k in pairs(handlers) do handlers[k] = nil end
+end
+
+local function startup()
+  NF.Media.Init()
   NF.Compat.Run()
   NF.Probe.Start()
   NF.Roles.Init()
   NF.Frames.Spawn()
   NF.Blizzard.Apply()
+end
+
+NF.On("PLAYER_LOGIN", function()
+  if type(_G.NyteCoreReady) ~= "function" then
+    NF.Disable(NF.L["NyteCore is missing from the Libs folder, so Nyte Frames is off. Reinstall Nyte Frames."])
+    return
+  end
+  _G.NyteCoreReady(function(NC)
+    local api = type(NC) == "table" and tonumber(NC.API or NC.version) or 0
+    if api < NF.NYTECORE_API_NEEDED then
+      NF.Disable(NF.L["needs NyteCore API %d or newer, but the running copy is API %s (build %s), so Nyte Frames is off. Update any Nyte addon to get a newer NyteCore."]
+        :format(NF.NYTECORE_API_NEEDED, tostring(api), tostring(type(NC) == "table" and NC.BUILD or "?")))
+      return
+    end
+    NF.NC = NC
+    startup()
+  end)
 end)
 
 ---------------------------------------------------------------------------
@@ -168,6 +203,7 @@ commands.probe = function(rest)
 end
 
 local function slash(msg)
+  if NF.disabled then NF.Print(NF.disabled) return end
   msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
   local cmd, rest = msg:match("^(%S+)%s*(.*)$")
   cmd = cmd and cmd:lower() or "config"

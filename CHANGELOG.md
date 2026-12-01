@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (NyteCore retrofit)
+
+- Nyte Frames now carries NyteCore, the shared Nyte UI library, inside its own folder (Libs/NyteCore). Nothing extra to install; with several Nyte addons, the newest NyteCore runs
+- Look: every color, texture, font size and border in Nyte Frames' own chrome comes from NyteCore's style, so it matches the other Nyte addons. Buttons, checkboxes and panels get the shared 1 px border and the shared hover / pressed / selected colors
+- Unit frame and cast bar borders are pixel-snapped, so thin borders no longer vanish at some UI scales. Your border thickness setting still applies
+- Name color "Gold" uses the suite gold (very slightly warmer)
+- If the running NyteCore is too old, Nyte Frames prints one line and stays off, and Blizzard's frames stay as they are
+
 ## v0.18.0
 
 - Party pets: Hunter and Warlock pets get a small frame left of their owner, moving with them when the party re-sorts

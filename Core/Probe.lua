@@ -698,7 +698,7 @@ function P.Start()
     local msg = event .. ": " .. tostring(func)
     logEvent(msg)
     P.RecordError(msg)
-    NF.Print("|cffff5555blocked call:|r " .. tostring(func) .. " (saved to the probe log)")
+    NF.Print(NF.Media.Wrap("danger", "blocked call:") .. " " .. tostring(func) .. " (saved to the probe log)")
   end
   NF.On("ADDON_ACTION_BLOCKED", blocked)
   NF.On("ADDON_ACTION_FORBIDDEN", blocked)

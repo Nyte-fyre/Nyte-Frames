@@ -1,7 +1,13 @@
 # BigWigs packager settings (https://github.com/BigWigsMods/packager)
 package-as: NyteFrames
 
-# libraries are bundled in Libs/, no externals
+# NyteCore is embedded at build time (one source of truth, see NyteCore's
+# docs/embedding.md). Bump the tag to ship a newer NyteCore. The other
+# libraries are bundled in Libs/.
+externals:
+  Libs/NyteCore:
+    url: https://github.com/Nyte-fyre/NyteCore.git
+    tag: v0.6.0
 
 ignore:
   - tests

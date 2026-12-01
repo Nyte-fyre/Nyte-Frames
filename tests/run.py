@@ -10,12 +10,21 @@ import sys
 from lupa.lua51 import LuaRuntime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SPECS = ["tests/sorting_spec.lua", "tests/snap_spec.lua", "tests/roles_spec.lua", "tests/load_spec.lua"]
+SPECS = ["tests/sorting_spec.lua", "tests/snap_spec.lua", "tests/roles_spec.lua", "tests/load_spec.lua",
+         # load_spec again with a too-old / missing NyteCore (clean disable)
+         ("tests/load_spec.lua", "old"), ("tests/load_spec.lua", "missing")]
 
 
 def main():
+    if not os.path.exists(os.path.join(ROOT, "Libs", "NyteCore", "embed.xml")):
+        print("Libs/NyteCore is missing: link it first, e.g. in PowerShell from the repo root:\n"
+              "  New-Item -ItemType Junction -Path Libs\\NyteCore -Target ..\\NyteCore")
+        sys.exit(1)
     failed = 0
     for spec in SPECS:
+        core = None
+        if isinstance(spec, tuple):
+            spec, core = spec
         path = os.path.join(ROOT, spec)
         if not os.path.exists(path):
             continue
@@ -23,6 +32,8 @@ def main():
         # Give the spec a Lua-style arg[0] so it can find the repo root.
         lua.execute("arg = { [0] = ... }", path.replace("\\", "/"))
         lua.execute("os.exit = nil")
+        if core:
+            lua.execute("NF_TEST_CORE = ...", core)
         try:
             result = lua.execute(f"return dofile([[{path}]])")
         except Exception as e:  # spec raised

@@ -8,7 +8,6 @@ local L = NF.L
 local EditMode = {}
 NF.EditMode = EditMode
 
-local FLAT = "Interface\\Buttons\\WHITE8X8"
 local LABELS = {
   player = L["Player"], target = L["Target"], targettarget = L["Target of Target"],
   targettargettarget = L["ToT's Target"], focus = L["Focus"], pet = L["Pet"], party = L["Party"], raid = L["Raid (25-player block)"], boss = L["Boss stack"],
@@ -63,7 +62,7 @@ local function place(m)
   m:ClearAllPoints()
   m:SetPoint("CENTER", UIParent, "CENTER", x, y)
   m:SetSize(w, h)
-  m.text:SetText(string.format("%s\n|cffbbbbbb%d x %d|r", LABELS[m.key] or m.key, cfg.width, cfg.height))
+  m.text:SetText(string.format("%s\n%s%d x %d|r", LABELS[m.key] or m.key, NF.Media.Hex("textDim"), cfg.width, cfg.height))
 end
 
 local function placeAll()
@@ -104,8 +103,7 @@ end
 local function selectMover(m)
   selected = m
   for _, o in pairs(movers) do
-    local c = (o == selected) and { 0.75, 0.68, 1 } or { 0, 0, 0 }
-    for _, e in ipairs(o.edges) do e:SetVertexColor(c[1], c[2], c[3], 1) end
+    NF.NC:SetBorderColor(o, (o == selected) and "accentLight" or "border")
   end
   EditMode.UpdatePanel()
 end
@@ -126,22 +124,8 @@ local function createMover(key)
     m:SetMinResize(MIN_W, MIN_H)
     m:SetMaxResize(MAX_W, MAX_H)
   end
-  local bg = m:CreateTexture(nil, "BACKGROUND")
-  bg:SetTexture(FLAT)
-  bg:SetAllPoints()
-  bg:SetVertexColor(0.42, 0.36, 0.75, 0.45)
-  m.edges = {}
-  for i, pts in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
-                         { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-    local t = m:CreateTexture(nil, "BORDER")
-    t:SetTexture(FLAT)
-    t:SetPoint(pts[1])
-    t:SetPoint(pts[2])
-    if i <= 2 then t:SetHeight(1) else t:SetWidth(1) end
-    t:SetVertexColor(0, 0, 0, 1)
-    m.edges[i] = t
-  end
-  m.text = m:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  m.text = NF.NC:CreateText(m, "", "small")
+  m.text:SetJustifyH("CENTER")
   m.text:SetPoint("CENTER")
 
   m:SetScript("OnMouseDown", function(self) selectMover(self) end)
@@ -154,16 +138,19 @@ local function createMover(key)
     commit(self, false)
   end)
   m:SetScript("OnSizeChanged", function(self, w, h)
-    self.text:SetText(string.format("%s\n|cffbbbbbb%d x %d|r", LABELS[self.key] or self.key, round(w), round(h)))
+    self.text:SetText(string.format("%s\n%s%d x %d|r", LABELS[self.key] or self.key, NF.Media.Hex("textDim"), round(w), round(h)))
   end)
+  -- NyteCore mover look: mover fill + pixel border (after the OnSizeChanged
+  -- script, so NyteCore's re-measure hook isn't replaced)
+  NF.NC:StyleFrame(m, { bg = "mover", border = "border" })
 
   local grip = CreateFrame("Button", nil, m)
   grip:SetSize(12, 12)
   grip:SetPoint("BOTTOMRIGHT", -1, 1)
   local gt = grip:CreateTexture(nil, "OVERLAY")
-  gt:SetTexture(FLAT)
+  gt:SetTexture(NF.Media.Flat())
   gt:SetAllPoints()
-  gt:SetVertexColor(0.85, 0.8, 1, 0.9)
+  gt:SetVertexColor(NF.Media.Color("accentLight", 0.9))
   grip:SetScript("OnMouseDown", function()
     selectMover(m)
     m:StartSizing("BOTTOMRIGHT")
@@ -193,7 +180,7 @@ local function buildGrid()
     local t = grid.lines[n]
     if not t then
       t = grid:CreateTexture(nil, "BACKGROUND")
-      t:SetTexture(FLAT)
+      t:SetTexture(NF.Media.Flat())
       grid.lines[n] = t
     end
     t:ClearAllPoints()
@@ -206,7 +193,7 @@ local function buildGrid()
       t:SetPoint("RIGHT", grid, "RIGHT", 0, offset)
       t:SetHeight(1)
     end
-    if center then t:SetVertexColor(1, 0.3, 0.3, 0.55) else t:SetVertexColor(1, 1, 1, 0.12) end
+    if center then t:SetVertexColor(NF.Media.Color("danger", 0.55)) else t:SetVertexColor(NF.Media.Color("text", 0.12)) end
     t:Show()
   end
   local g = math.max(4, layout().grid or 16)
@@ -233,9 +220,9 @@ local function numberBox(parent, onSet)
   local e = CreateFrame("EditBox", nil, parent)
   e:SetSize(52, 20)
   e:SetAutoFocus(false)
-  e:SetFontObject(ChatFontNormal)
+  NF.NC:StyleFont(e)
   e:SetJustifyH("CENTER")
-  W().flatBG(e, 0.12, 0.12, 0.15, 1)
+  W().flatBG(e, "bgAlt")
   e:SetScript("OnEnterPressed", function(self)
     local v = tonumber(self:GetText())
     if v then onSet(round(v)) end
@@ -265,9 +252,9 @@ local function buildPanel()
   panel:SetScript("OnDragStart", panel.StartMoving)
   panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
   panel:SetClampedToScreen(true)
-  w.flatBG(panel, 0.05, 0.05, 0.07, 0.95)
+  w.flatBG(panel, "bg")
 
-  local title = w.label(panel, "Nyte Frames " .. L["unlocked"] .. "  |cff888888" .. L["drag, corner to resize, arrows nudge (Shift = 10)"] .. "|r")
+  local title = w.label(panel, "Nyte Frames " .. L["unlocked"] .. "  " .. NF.Media.Wrap("textDim", L["drag, corner to resize, arrows nudge (Shift = 10)"]))
   title:SetPoint("TOPLEFT", 10, -8)
   local lock = w.button(panel, L["Lock"], 60, function() EditMode.Lock() end)
   lock:SetPoint("TOPRIGHT", -8, -6)
@@ -369,7 +356,7 @@ function EditMode.UpdatePanel()
     if not panel.x:HasFocus() then panel.x:SetText(tostring(round(x))) end
     if not panel.y:HasFocus() then panel.y:SetText(tostring(round(y))) end
   else
-    panel.selected:SetText("|cff888888" .. L["click a frame"] .. "|r")
+    panel.selected:SetText(NF.Media.Wrap("textDim", L["click a frame"]))
     panel.x:SetText("")
     panel.y:SetText("")
   end
@@ -394,24 +381,21 @@ local function fakeFrame(i, pool)
   if f then return f end
   f = CreateFrame("Frame", nil, UIParent)
   f:SetFrameStrata("MEDIUM")
-  local bg = f:CreateTexture(nil, "BACKGROUND")
-  bg:SetTexture(FLAT)
-  bg:SetAllPoints()
-  bg:SetVertexColor(0, 0, 0, 1)
+  NF.NC:StyleFrame(f, { bg = "border", border = false })
   f.bar = f:CreateTexture(nil, "ARTWORK")
-  f.bar:SetTexture(FLAT)
+  f.bar:SetTexture(NF.Media.Flat())
   f.bar:SetPoint("TOPLEFT", 1, -1)
   f.power = f:CreateTexture(nil, "ARTWORK")
-  f.power:SetTexture(FLAT)
+  f.power:SetTexture(NF.Media.Flat())
   f.power:SetPoint("BOTTOMLEFT", 1, 1)
   f.power:SetPoint("BOTTOMRIGHT", -1, 1)
   f.power:SetVertexColor(0, 0.45, 0.95, 1)
-  f.name = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.name = NF.NC:CreateText(f, "", "small")
   f.name:SetPoint("TOPLEFT", 3, -3)
   f.name:SetJustifyH("LEFT")
-  f.value = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.value = NF.NC:CreateText(f, "", "small")
   f.value:SetPoint("BOTTOMRIGHT", -3, 3)
-  f.role = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.role = NF.NC:CreateText(f, "", "small")
   f.role:SetPoint("TOPRIGHT", -3, -3)
   pool[i] = f
   return f

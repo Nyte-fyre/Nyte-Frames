@@ -9,6 +9,9 @@
 ## SavedVariables: NyteFramesDB, NyteFramesProbeDB
 ## SavedVariablesPerCharacter: NyteFramesCharDB
 
+# NyteCore (embedded; the newest copy of any Nyte addon runs). Must come first.
+Libs\NyteCore\embed.xml
+
 Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
 Libs\LibSharedMedia-3.0\lib.xml

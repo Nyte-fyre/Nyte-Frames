@@ -73,13 +73,13 @@ function Blizzard.Status()
   table.sort(keys)
   local function state(name, wanted)
     local f = _G[name]
-    if not f then return "|cff888888not on this client|r" end
+    if not f then return NF.Media.Wrap("textDim", "not on this client") end
     local okV, visible = pcall(f.IsVisible, f)
     local okP, parent = pcall(f.GetParent, f)
     local hidden = okP and parent == hiddenParent
     if wanted then
-      if hidden and not (okV and visible) then return "|cff8be28bhidden|r" end
-      return "|cffff6060SHOWING (should be hidden)|r"
+      if hidden and not (okV and visible) then return NF.Media.Wrap("ok", "hidden") end
+      return NF.Media.Wrap("danger", "SHOWING (should be hidden)")
     end
     return (okV and visible) and "shown (Blizzard's)" or "not showing (normal when there's no unit)"
   end

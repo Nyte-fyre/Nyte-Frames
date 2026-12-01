@@ -113,8 +113,13 @@ function Compat.Role(unit)
   return nil
 end
 
+-- NyteCore's class color (follows CUSTOM_CLASS_COLORS, same as every Nyte addon).
+-- Only plain class tokens reach here; NyteCore's unknown color is textDim.
 function Compat.ClassColor(classFile)
-  local c = classFile and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[classFile]
-  if c then return c.r, c.g, c.b end
-  return 0.5, 0.5, 0.5
+  local NC = NF.NC
+  if NC and type(classFile) == "string" then
+    local ok, r, g, b = pcall(NC.ClassColor, NC, classFile)
+    if ok and type(r) == "number" then return r, g, b end
+  end
+  return NF.Media.Color("textDim")
 end

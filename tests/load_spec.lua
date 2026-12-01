@@ -349,9 +349,55 @@ local function check(cond, msg)
   if not cond then failed = failed + 1 print_ = msg io.write("FAIL " .. msg .. "\n") end
 end
 
+-- NF_TEST_CORE = "old" / "missing" (set by tests/run.py for a second run):
+-- the running NyteCore is too old, or the embed is missing. Nyte Frames
+-- must print one line, build nothing, and leave Blizzard's frames alone.
+if NF_TEST_CORE then
+  local realPrint = print
+  local lines = {}
+  print = function(...) lines[#lines + 1] = table.concat({ ... }, " ") end
+  if NF_TEST_CORE == "old" then
+    NyteCoreCandidates = nil
+    NyteCoreReady = function(fn) fn({ API = 0, version = 0, BUILD = 1 }) end
+  else
+    NyteCoreReady = nil
+  end
+  fire("ADDON_LOADED", "NyteFrames")
+  fire("PLAYER_LOGIN")
+  runTimers()
+  print = realPrint
+  local nfLines = 0
+  for _, l in ipairs(lines) do if l:find("Nyte Frames", 1, true) then nfLines = nfLines + 1 end end
+  check(nfLines == 1, NF_TEST_CORE .. " core: exactly one chat line (got " .. nfLines .. ")")
+  check(ns.disabled ~= nil and ns.NC == nil, NF_TEST_CORE .. " core: addon disabled")
+  check(ns.Frames.byKey.player == nil and _G.NyteFrames_player == nil, NF_TEST_CORE .. " core: no frames built")
+  check(PlayerFrame._parent ~= ns.Blizzard.hiddenParent, NF_TEST_CORE .. " core: Blizzard frames untouched")
+  check(not ns.eventFrame._events.UNIT_PET and not ns.eventFrame._events.PLAYER_REGEN_ENABLED,
+    NF_TEST_CORE .. " core: no events left registered")
+  lines = {}
+  print = function(...) lines[#lines + 1] = table.concat({ ... }, " ") end
+  SlashCmdList.NYTEFRAMES("unlock")
+  print = realPrint
+  check(#lines == 1 and lines[1]:find("Nyte Frames is off", 1, true), NF_TEST_CORE .. " core: /nf repeats the reason")
+  check(#ns.errors == 0, "addon caught errors: " .. table.concat(ns.errors, " | "))
+  io.write(string.format("load_spec (%s NyteCore): %s (%d failure(s))\n", NF_TEST_CORE,
+    failed == 0 and "ok" or "FAILED", failed))
+  return failed
+end
+
 fire("ADDON_LOADED", "NyteFrames")
 fire("PLAYER_LOGIN")
 runTimers()
+check(ns.NC and NyteCore == ns.NC and ns.NC.API >= ns.NYTECORE_API_NEEDED, "NyteCore elected and handed to Nyte Frames")
+do
+  local pb = ns.Frames.byKey.player
+  local st = pb and pb.nyteStyle
+  local ub = ns.NC.style.colors.unitBg
+  check(st and st.bg and st.bg._color and st.bg._color[1] == ub[1] and st.bg._color[4] == ub[4],
+    "unit frame backdrop is NyteCore's unitBg")
+  check(st and st.edges and #st.edges == 4 and pb.borders == st.edges, "unit frame border is NyteCore's StyleFrame border")
+  check(ns.Media.Flat() == ns.NC.style.barTexture, "flat texture comes from NyteCore")
+end
 check(NyteFramesDB and NyteFramesDB.profiles.Default, "default profile created")
 check(ns.DB.DEFAULTS.frames.raid.width == 95 and NyteFramesDB.profiles.Default.frames.raid.width > 0, "raid defaults filled")
 check(NyteFramesProbeDB and NyteFramesProbeDB.static, "probe static recorded")
@@ -885,7 +931,7 @@ do
   check(ns.UnitButton.BorderSize() == 4, "border is clamped to 4")
   ns.profile.general.borderSize = 2
   ns.UnitButton.Layout(pb3)
-  for _, c in ipairs({ { "black", 0, 0, 0 }, { "gold", 1, 0.82, 0 }, { "gray", 0.75, 0.75, 0.75 } }) do
+  for _, c in ipairs({ { "black", 0, 0, 0 }, { "gold", 1, 0.82, 0.25 }, { "gray", 0.75, 0.75, 0.75 } }) do
     ns.profile.frames.player.nameColor = c[1]
     ns.UnitButton.UpdateColors(pb3)
     local t = pb3.nameText._textColor
@@ -1145,7 +1191,7 @@ do
   check(ns.Frames.byKey.focus == nil, "no Nyte focus frame while off")
   local rows = ns.Blizzard.Status()
   local joined = table.concat(rows, "\n")
-  check(joined:find("PlayerFrame (Nyte on): |cff8be28bhidden", 1, true) ~= nil, "status: PlayerFrame hidden")
+  check(joined:find("PlayerFrame (Nyte on): |cff9ce070hidden", 1, true) ~= nil, "status: PlayerFrame hidden")
   check(joined:find("FocusFrame (Nyte off)", 1, true) ~= nil, "status lists FocusFrame as Blizzard's")
   -- Blizzard re-parents a hidden frame: the next check hides it again
   PlayerFrame._parent = UIParent
