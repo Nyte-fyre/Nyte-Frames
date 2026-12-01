@@ -74,9 +74,8 @@ end
 
 local function use(name)
   if InCombatLockdown() then status("can't switch profiles in combat.", true) return end
-  NF.DB.Use(name)
+  NF.DB.Use(name) -- the db callback re-lays everything out
   P.checked = nil
-  NF.DB.Changed("switched to '" .. name .. "'")
   status(L["now using '%s'."]:format(name))
   P.RefreshList()
 end
@@ -266,8 +265,7 @@ local function build()
       if InCombatLockdown() then status("can't reset in combat.", true) return end
       if act(function() return NF.DB.Reset(name) end, L["reset '%s' to the defaults."]:format(name))
           and name == NF.DB.ProfileName() then
-        NF.profile.calibrated = nil
-        NF.DB.Changed("reset")
+        NF.profile.calibrated = nil -- the db callback already re-laid everything out
       end
     end)
   end)

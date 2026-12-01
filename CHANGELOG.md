@@ -7,6 +7,10 @@
 - Unit frame and cast bar borders are pixel-snapped, so thin borders no longer vanish at some UI scales. Your border thickness setting still applies
 - Name color "Gold" uses the suite gold (very slightly warmer)
 - If the running NyteCore is too old, Nyte Frames prints one line and stays off, and Blizzard's frames stay as they are
+- Settings: Nyte Frames' options are now the **Frames** tab of the shared Nyte UI window (`/nyte`). `/nf` still opens it on the Frames tab, and `/nf <command>` works as before. Every option is still there; the debuff highlight options moved from the side panel into a section you can open under the columns
+- Profiles: Nyte Frames' profiles show up in the Nyte UI **Profiles** tab (switch, create, copy, rename, reset, delete, one profile for every Nyte addon). `/nf profiles` opens it. Resetting a profile still keeps your role overrides
+- Saved settings: your existing profiles are used as they are, nothing is converted or removed. Before the first load on this version, a copy of the old settings is kept in `NyteFramesBackupDB`
+- `/nf export` / `/nf import` still use the Nyte Frames window for now
 
 ## v0.18.0
 

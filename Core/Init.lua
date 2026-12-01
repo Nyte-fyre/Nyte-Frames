@@ -74,11 +74,6 @@ end)
 ---------------------------------------------------------------------------
 -- Startup
 ---------------------------------------------------------------------------
-NF.On("ADDON_LOADED", function(_, name)
-  if name ~= ADDON then return end
-  NF.DB.Init()
-end)
-
 -- NyteCore is embedded in Libs\NyteCore (the newest copy of any Nyte addon
 -- runs). It holds its election at PLAYER_LOGIN, so nothing here reads the
 -- NyteCore global directly: startup waits for NyteCoreReady and checks the
@@ -95,7 +90,9 @@ function NF.Disable(msg)
 end
 
 local function startup()
+  NF.DB.Init() -- settings on NyteCore's NewDB (backs up the old files first)
   NF.Media.Init()
+  NF.Settings.Register()
   NF.Compat.Run()
   NF.Probe.Start()
   NF.Roles.Init()
@@ -129,7 +126,7 @@ NF.commands = commands
 -- command, description (descriptions are translated; L is filled after
 -- this file loads, so it's looked up when help runs)
 NF.HELP = {
-  { "/nf", "open settings" },
+  { "/nf", "open the Frames tab of the Nyte UI window (/nyte)" },
   { "/nf unlock | lock", "move and resize frames" },
   { "/nf role [name] tank|healer|dps|auto", "set a role (Shift+right-click a frame too)" },
   { "/nf role refresh", "re-check everyone's talents (after a respec)" },
@@ -142,7 +139,7 @@ NF.HELP = {
   { "/nf errors", "list Lua errors Nyte Frames caught" },
   { "/nf blizzard", "which Blizzard frames are hidden / showing" },
   { "/nf perf [seconds]", "profile Nyte Frames' CPU use (default 60s)" },
-  { "/nf profiles", "profiles window (switch, copy, rename, delete, reset)" },
+  { "/nf profiles", "Nyte UI profiles tab (switch, copy, rename, delete, reset)" },
   { "/nf profile [name]", "show the active profile, or switch to [name]" },
   { "/nf export | import", "share exact settings as a NYTEFRAMES1: string" },
 }
@@ -179,8 +176,7 @@ commands.profile = function(rest)
       return
     end
     if InCombatLockdown() then NF.Print(NF.L["can't switch profiles in combat."]) return end
-    NF.DB.Use(rest)
-    NF.DB.Changed("switched to '" .. rest .. "'")
+    NF.DB.Use(rest) -- the db callback re-lays everything out
     NF.Print(NF.L["now using profile '%s'."]:format(rest))
     return
   end
@@ -188,7 +184,7 @@ commands.profile = function(rest)
     (NF.DB.restoredFromCharacter and (" " .. NF.L["(restored from the per-character backup)"]) or "") ..
     ". " .. NF.L["Profiles: %s"]:format(table.concat(NF.DB.List(), ", ")))
 end
-commands.profiles = function() NF.Profiles.Toggle() end
+commands.profiles = function() NF.NC:OpenSettings("profiles") end
 commands.export = function() NF.Profiles.Show("export") end
 commands.import = function() NF.Profiles.Show("import") end
 

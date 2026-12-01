@@ -1,11 +1,12 @@
--- DB.lua: SavedVariables, defaults, profiles, schema migrations.
+-- DB.lua: defaults, schema migrations, and profiles on NyteCore's NewDB.
 --
--- NyteFramesDB (account):   { schema, profiles = { [name] = profile }, chars = { [charKey] = profileName } }
--- NyteFramesCharDB (char):  { profileName, backup = <copy of the active profile>, savedAt }
+-- NyteFramesDB (account):   { schema, profiles = { [name] = profile }, chars = { [charKey] = profileName }, global }
+-- NyteFramesCharDB (char):  { profileName, backup = <copy of the active profile>, savedAt, data }
+-- NyteFramesBackupDB:       copy of both from before the move to NyteCore (never read)
 --
 -- The per-character backup exists because this client has a known bug where
 -- account-wide SavedVariables sometimes fail to load. If the account file
--- comes back empty, the active profile is restored from the character file.
+-- comes back empty, NyteCore restores the active profile from the character file.
 --
 -- DEFAULTS is the single source of truth: profiles are filled from it, and
 -- import validation (milestone 9) checks types against it.
@@ -172,66 +173,124 @@ function DB.Migrate(profile, fromSchema)
 end
 
 ---------------------------------------------------------------------------
--- Profiles
+-- Profiles: NyteCore's NewDB on the same files.
+--
+-- NyteFramesDB / NyteFramesCharDB already have the layout NyteCore uses
+-- ({ schema, profiles, chars } and { profileName, backup, savedAt }, the
+-- same _schema stamps), so NewDB binds them in place: no profile is
+-- converted, renamed or dropped. NyteCore adds `global` and `char.data`,
+-- moves the character key from "Name - " (Forever's empty realm) to
+-- "Name - server N" (the old entry is read once and left in place), and
+-- writes the per-character backup on logout.
+--
+-- Before the first bind, the old files are copied into NyteFramesBackupDB
+-- (its own SavedVariable, never read by the addon). STORE_VERSION numbers
+-- the storage format; each step runs once and is recorded, so running the
+-- migration again changes nothing.
 ---------------------------------------------------------------------------
-local function charKey()
-  -- UnitName returns first and last name on this client; GetUnitName(u, true)
-  -- gives the full display name. Realm keeps characters on different realms apart.
-  local name = (GetUnitName and GetUnitName("player", true)) or UnitName("player") or "?"
-  local realm = (GetRealmName and GetRealmName()) or ""
-  return name .. " - " .. realm
+DB.STORE_VERSION = 1 -- 1 = NyteCore NewDB (Nyte Frames 0.19)
+
+-- The NyteCore db object (set in DB.Init).
+DB.db = nil
+
+function DB.CharKey()
+  if DB.db and DB.db.charKey then return DB.db.charKey end
+  return NF.NC and NF.NC.CharKey() or "?"
 end
-DB.CharKey = charKey
+local charKey = DB.CharKey
+
+-- Copies the old saved settings into NyteFramesBackupDB before NyteCore
+-- touches them: the account file once, and each character's file the first
+-- time that character logs in on the new build. Never overwrites a backup.
+function DB.BackupBeforeMigration()
+  local bk = NyteFramesBackupDB
+  if type(bk) ~= "table" then
+    bk = {}
+    NyteFramesBackupDB = bk
+  end
+  bk.note = bk.note or "Copy of Nyte Frames' settings from before it moved to NyteCore (0.19). Not read by the addon."
+  bk.chars = type(bk.chars) == "table" and bk.chars or {}
+  local acct = NyteFramesDB
+  local fromVersion = type(acct) == "table" and tonumber(acct.global and acct.global.nyteFramesStore) or 0
+  if bk.account == nil and fromVersion < DB.STORE_VERSION and type(acct) == "table" then
+    bk.account = deepCopy(acct)
+    bk.takenAt = time and time() or 0
+    bk.takenBy = NF.VERSION
+  end
+  local key = charKey()
+  if bk.chars[key] == nil and type(NyteFramesCharDB) == "table" and next(NyteFramesCharDB) ~= nil
+      and not (NyteFramesCharDB.data and NyteFramesCharDB.data.nyteFramesStore) then
+    bk.chars[key] = deepCopy(NyteFramesCharDB)
+  end
+end
+
+-- Steps after the bind, by store version. Each one is safe to repeat.
+DB.STORE_STEPS = {
+  [1] = function(db)
+    -- nothing in the profiles changes shape; the step records that this
+    -- account and this character are on the NyteCore store
+  end,
+}
+
+local function runStoreSteps(db)
+  local g = db.global
+  local v = tonumber(g.nyteFramesStore) or 0
+  while v < DB.STORE_VERSION do
+    v = v + 1
+    local step = DB.STORE_STEPS[v]
+    if step then
+      local ok, err = pcall(step, db)
+      if not ok then NF.Error("store migration " .. v, err) break end
+    end
+    g.nyteFramesStore = v
+  end
+  db.char.nyteFramesStore = DB.STORE_VERSION
+end
+
+-- Points NF.profile at the db's active profile and repairs values whose type
+-- no longer matches the defaults (Nyte Frames always did this; NyteCore's
+-- own fill only adds missing keys).
+local function adopt(db)
+  local p = db.profile
+  fill(p, DB.DEFAULTS)
+  DB.profile, DB.profileName = p, db.profileName
+  NF.profile = p
+  DB.keptRoles = p.roleOverrides
+end
 
 function DB.Init()
-  local acct = NyteFramesDB
-  local char = NyteFramesCharDB
-  if type(acct) ~= "table" or type(acct.profiles) ~= "table" then
-    acct = { schema = DB.SCHEMA, profiles = {}, chars = {} }
-    -- Account file didn't load: restore the active profile from the backup.
-    if type(char) == "table" and type(char.backup) == "table" and char.profileName then
-      acct.profiles[char.profileName] = deepCopy(char.backup)
-      DB.restoredFromCharacter = true
+  if DB.db then return DB.db end
+  DB.BackupBeforeMigration()
+  local db = NF.NC:NewDB("NyteFrames", DB.DEFAULTS, { schema = DB.SCHEMA, migrations = DB.MIGRATIONS })
+  DB.db = db
+  DB.restoredFromCharacter = db.restoredFromCharacter
+  runStoreSteps(db)
+  adopt(db)
+  db:RegisterCallback(function(_, event)
+    if event == "reset" and DB.keptRoles and DB.keptRoles ~= db.profile.roleOverrides then
+      -- role overrides are about people, not looks: a reset keeps them
+      -- (NyteCore's ResetProfile has no keepOnReset yet)
+      db.profile.roleOverrides = DB.keptRoles
     end
-  end
-  acct.chars = acct.chars or {}
-  if type(char) ~= "table" then char = {} end
-  NyteFramesDB, NyteFramesCharDB = acct, char
-
-  local name = acct.chars[charKey()] or char.profileName or DB.DEFAULT_PROFILE
-  DB.Use(name)
-  if DB.restoredFromCharacter then
-    C_Timer.After(6, function()
-      NF.Print(NF.L["your settings file didn't load (client bug); restored them from this character's backup."])
-    end)
-  end
+    adopt(db)
+    if event == "switch" or event == "copy" or event == "reset" then DB.Changed(event) end
+  end)
+  return db
 end
 
+-- Switches this character to profile `name` (created from the defaults if
+-- it doesn't exist). The db callback re-lays everything out.
 function DB.Use(name)
-  local acct = NyteFramesDB
-  local p = acct.profiles[name]
-  if type(p) ~= "table" then
-    p = {}
-    acct.profiles[name] = p
-  end
-  DB.Migrate(p, p._schema or DB.SCHEMA)
-  fill(p, DB.DEFAULTS)
-  acct.chars[charKey()] = name
-  NyteFramesCharDB.profileName = name
-  DB.profile, DB.profileName = p, name
-  NF.profile = p
-  return p
+  local ok, err = DB.db:SetProfile(name)
+  if not ok then return nil, err end
+  adopt(DB.db)
+  return NF.profile
 end
 
-function DB.ProfileName() return DB.profileName or DB.DEFAULT_PROFILE end
+function DB.ProfileName() return DB.db and DB.db.profileName or DB.DEFAULT_PROFILE end
 
 -- Sorted profile names.
-function DB.List()
-  local t = {}
-  for name in pairs(NyteFramesDB.profiles) do t[#t + 1] = name end
-  table.sort(t, function(a, b) return a:lower() < b:lower() end)
-  return t
-end
+function DB.List() return DB.db:ListProfiles() end
 
 -- Trimmed name, or nil + message. Names must be new unless allowSame matches.
 function DB.ValidName(name, allowSame)
@@ -254,16 +313,12 @@ end
 function DB.Create(name, sourceName)
   local n, err = DB.ValidName(name)
   if not n then return nil, err end
-  local src = sourceName and NyteFramesDB.profiles[sourceName]
-  if sourceName and type(src) ~= "table" then return nil, NF.L["no profile named '%s'."]:format(tostring(sourceName)) end
-  local p = src and deepCopy(src) or {}
-  if src then
-    DB.Migrate(p, p._schema or DB.SCHEMA)
-  else
-    p._schema = DB.SCHEMA
+  if sourceName and type(NyteFramesDB.profiles[sourceName]) ~= "table" then
+    return nil, NF.L["no profile named '%s'."]:format(tostring(sourceName))
   end
-  fill(p, DB.DEFAULTS)
-  NyteFramesDB.profiles[n] = p
+  n, err = DB.db:NewProfile(n, sourceName)
+  if not n then return nil, err end
+  fill(NyteFramesDB.profiles[n], DB.DEFAULTS)
   return n
 end
 
@@ -271,36 +326,29 @@ function DB.Rename(old, new)
   if type(NyteFramesDB.profiles[old]) ~= "table" then return nil, NF.L["no profile named '%s'."]:format(tostring(old)) end
   local n, err = DB.ValidName(new, old)
   if not n then return nil, err end
-  if n == old then return n end
-  NyteFramesDB.profiles[n], NyteFramesDB.profiles[old] = NyteFramesDB.profiles[old], nil
-  for char, pname in pairs(NyteFramesDB.chars) do
-    if pname == old then NyteFramesDB.chars[char] = n end
-  end
-  if DB.profileName == old then
-    DB.profileName = n
-    NyteFramesCharDB.profileName = n
-  end
+  n, err = DB.db:RenameProfile(old, n)
+  if not n then return nil, err end
+  DB.profileName = DB.db.profileName
   return n
 end
 
 function DB.Delete(name)
-  if name == DB.profileName then return nil, NF.L["that's the profile you're using; switch to another one first."] end
+  if name == DB.ProfileName() then return nil, NF.L["that's the profile you're using; switch to another one first."] end
   if type(NyteFramesDB.profiles[name]) ~= "table" then return nil, NF.L["no profile named '%s'."]:format(tostring(name)) end
-  NyteFramesDB.profiles[name] = nil
-  -- characters that used it fall back to Default next login
-  for char, pname in pairs(NyteFramesDB.chars) do
-    if pname == name then NyteFramesDB.chars[char] = nil end
-  end
-  return true
+  return DB.db:DeleteProfile(name)
 end
 
 -- Back to defaults; role overrides are kept (they're about people, not looks).
+-- The active profile re-lays out through the db callback.
 function DB.Reset(name)
-  local p = NyteFramesDB.profiles[name or DB.profileName]
+  name = name or DB.ProfileName()
+  local p = NyteFramesDB.profiles[name]
   if type(p) ~= "table" then return nil, NF.L["no profile named '%s'."]:format(tostring(name)) end
-  local roles = deepCopy(p.roleOverrides or {})
-  DB.Replace(p, fill({ _schema = DB.SCHEMA }, DB.DEFAULTS))
-  p.roleOverrides = roles
+  local roles = p.roleOverrides
+  local ok, err = DB.db:ResetProfile(name)
+  if not ok then return nil, err end
+  p.roleOverrides = roles or {}
+  if p == NF.profile then DB.keptRoles = p.roleOverrides end
   return true
 end
 
@@ -325,12 +373,7 @@ function DB.Changed(why)
   end)
 end
 
--- Keep the per-character backup current. Called on logout.
+-- Writes the per-character backup now (NyteCore also does it on logout).
 function DB.Backup()
-  if NyteFramesCharDB and DB.profile then
-    NyteFramesCharDB.backup = deepCopy(DB.profile)
-    NyteFramesCharDB.savedAt = time and time() or 0
-  end
+  if DB.db then DB.db:Backup() end
 end
-
-NF.On("PLAYER_LOGOUT", function() DB.Backup() end)

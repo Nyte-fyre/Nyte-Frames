@@ -301,11 +301,11 @@ function IE.Apply(result, mode, newName)
     if not name then return false, err end
     if not result.hasRoles then p.roleOverrides = NF.DB.Copy(NF.profile.roleOverrides) end
     NyteFramesDB.profiles[name] = p
-    NF.DB.Use(name)
+    NF.DB.Use(name) -- the db callback re-lays everything out
   else
     if not result.hasRoles then p.roleOverrides = NF.DB.Copy(NF.profile.roleOverrides) end
     NF.DB.Replace(NF.profile, p)
+    NF.DB.Changed("import")
   end
-  NF.DB.Changed("import")
   return true
 end

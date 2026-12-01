@@ -113,7 +113,9 @@ function CreateFrame(kind, name, parent, template)
   return o
 end
 
+local addonsLoaded
 local function fire(event, ...)
+  if event == "ADDON_LOADED" and addonsLoaded then addonsLoaded[(...)] = true end
   for _, f in ipairs(frames) do
     if f._events[event] and f._scripts.OnEvent then f._scripts.OnEvent(f, event, ...) end
   end
@@ -291,6 +293,12 @@ C_Traits = {
   GetNodeInfo = function(_, id) return { ranksPurchased = id, posX = id * 4000 } end,
 }
 SlashCmdList = {}
+-- like the client: SavedVariables are in place once ADDON_LOADED fired
+addonsLoaded = {}
+C_AddOns = { IsAddOnLoaded = function(name) return addonsLoaded[name] or false, addonsLoaded[name] or false end }
+-- errors NyteCoreReady callbacks raise reach the error handler: fail the spec
+local handlerErrors = {}
+function geterrorhandler() return function(e) handlerErrors[#handlerErrors + 1] = tostring(e) end end
 local printed = {}
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 
@@ -352,7 +360,7 @@ end
 -- NF_TEST_CORE = "old" / "missing" (set by tests/run.py for a second run):
 -- the running NyteCore is too old, or the embed is missing. Nyte Frames
 -- must print one line, build nothing, and leave Blizzard's frames alone.
-if NF_TEST_CORE then
+if NF_TEST_CORE == "old" or NF_TEST_CORE == "missing" then
   local realPrint = print
   local lines = {}
   print = function(...) lines[#lines + 1] = table.concat({ ... }, " ") end
@@ -382,6 +390,87 @@ if NF_TEST_CORE then
   check(#ns.errors == 0, "addon caught errors: " .. table.concat(ns.errors, " | "))
   io.write(string.format("load_spec (%s NyteCore): %s (%d failure(s))\n", NF_TEST_CORE,
     failed == 0 and "ok" or "FAILED", failed))
+  return failed
+end
+
+-- NF_TEST_CORE = "migrate": a saved file from before NyteCore (0.18, Forever's
+-- empty realm in the character key). Nothing may be lost or changed, the
+-- old files are backed up once, and a second run changes nothing.
+if NF_TEST_CORE == "migrate" then
+  GetRealmName = function() return "" end
+  local function deep(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = deep(x) end
+    return t
+  end
+  local function same(a, b, path, out)
+    if type(a) ~= type(b) then out[#out + 1] = path return end
+    if type(a) ~= "table" then if a ~= b then out[#out + 1] = path end return end
+    for k, v in pairs(a) do same(v, b[k], path .. "." .. tostring(k), out) end
+  end
+  local healer = deep(ns.DB.DEFAULTS)
+  healer._schema = 2
+  healer.calibrated = true
+  healer.frames.player.width, healer.frames.player.pos = 233, { point = "CENTER", relPoint = "CENTER", x = -250, y = -180 }
+  healer.frames.party.showPets, healer.general.borderSize = false, 3
+  healer.roleOverrides = { Tanky = "TANK" }
+  healer.oldUnusedKey = "kept"
+  local old1 = { _schema = 1, frames = { player = { width = 150, auras = { buffs = true, debuffs = true } } } } -- schema-1 profile
+  NyteFramesDB = {
+    schema = 2,
+    profiles = { Default = deep(ns.DB.DEFAULTS), Healer = healer, Ancient = old1 },
+    chars = { ["Nyte Fyre - "] = "Healer", ["Alt Char - "] = "Default" },
+    roleCache = { ["Player-1-party1"] = { role = "HEALER", t = time() } },
+  }
+  NyteFramesDB.profiles.Default._schema = 2
+  NyteFramesCharDB = { profileName = "Healer", backup = deep(healer), savedAt = 1 }
+  local before = deep(NyteFramesDB)
+  local beforeChar = deep(NyteFramesCharDB)
+
+  fire("ADDON_LOADED", "NyteFrames")
+  fire("PLAYER_LOGIN")
+  runTimers()
+  local DB = ns.DB
+  check(DB.db and NyteFramesDB == DB.db.acct, "migrate: bound to the existing NyteFramesDB")
+  check(DB.ProfileName() == "Healer" and ns.profile == NyteFramesDB.profiles.Healer, "migrate: character keeps its profile (old key adopted)")
+  check(NyteFramesDB.chars["Nyte Fyre - "] == "Healer" and NyteFramesDB.chars["Alt Char - "] == "Default", "migrate: old character keys left in place")
+  local diffs = {}
+  for name, prof in pairs(before.profiles) do
+    if name ~= "Ancient" then same(prof, NyteFramesDB.profiles[name], name, diffs) end
+  end
+  -- calibration rescales nothing on an already calibrated profile
+  check(#diffs == 0, "migrate: every saved value is still there and unchanged: " .. table.concat(diffs, ", "))
+  check(NyteFramesDB.profiles.Ancient and NyteFramesDB.profiles.Ancient.frames.player.width == 150,
+    "migrate: an unopened old profile is kept as it was")
+  check(NyteFramesDB.profiles.Healer.oldUnusedKey == "kept", "migrate: unknown keys kept")
+  check(NyteFramesDB.roleCache["Player-1-party1"] and NyteFramesDB.roleCache["Player-1-party1"].role == "HEALER", "migrate: role cache kept")
+  local bk = NyteFramesBackupDB
+  local bdiff = {}
+  same(before, bk and bk.account or {}, "account", bdiff)
+  same(beforeChar, bk and bk.chars and bk.chars[DB.CharKey()] or {}, "char", bdiff)
+  check(bk and #bdiff == 0, "migrate: old files copied to NyteFramesBackupDB first: " .. table.concat(bdiff, ", "))
+  check(NyteFramesDB.global.nyteFramesStore == DB.STORE_VERSION and NyteFramesCharDB.data.nyteFramesStore == DB.STORE_VERSION,
+    "migrate: store version recorded")
+  -- run it again: nothing changes
+  local takenAt = bk.takenAt
+  NyteFramesDB.profiles.Healer.frames.player.width = 240 -- a change after the move
+  DB.BackupBeforeMigration()
+  check(NyteFramesBackupDB.account.profiles.Healer.frames.player.width == 233 and NyteFramesBackupDB.takenAt == takenAt,
+    "migrate: the backup is never overwritten")
+  NyteFramesDB.global.nyteFramesStore = nil
+  NyteFramesBackupDB = nil
+  DB.BackupBeforeMigration()
+  check(NyteFramesBackupDB.account ~= nil and NyteFramesBackupDB.chars[DB.CharKey()] == nil,
+    "migrate: a character already on the new store isn't backed up again")
+  -- the Ancient profile migrates (schema 1 -> 2) only when it's used
+  DB.Use("Ancient")
+  check(ns.profile.frames.player.auras.buffs == false and ns.profile._schema == DB.SCHEMA,
+    "migrate: schema migrations still run when an old profile is opened: buffs=" .. tostring(ns.profile.frames.player.auras.buffs)
+    .. " schema=" .. tostring(ns.profile._schema))
+  check(#ns.errors == 0, "addon caught errors: " .. table.concat(ns.errors, " | "))
+  check(#handlerErrors == 0, "errors reached the error handler: " .. table.concat(handlerErrors, " | "))
+  io.write(string.format("load_spec (migrate old saved file): %s (%d failure(s))\n", failed == 0 and "ok" or "FAILED", failed))
   return failed
 end
 
@@ -437,12 +526,9 @@ end
 fire("PLAYER_LOGOUT")
 check(NyteFramesCharDB.backup and NyteFramesCharDB.backup.frames, "per-character backup written")
 
--- Account file lost (client bug): restored from the character backup
-local backup = NyteFramesCharDB
-NyteFramesDB = nil
-ns.DB.restoredFromCharacter = nil
-ns.DB.Init()
-check(ns.DB.restoredFromCharacter == true, "restored from character backup")
+-- (restoring a lost account file from the character backup is NyteCore's
+-- NewDB now; its own tests cover it)
+check(ns.DB.Init() == ns.DB.db, "DB.Init runs once")
 
 -- no secret value may reach saved variables
 local function scan(t, path, seen)
@@ -467,7 +553,10 @@ check(PlayerFrame._parent == ns.Blizzard.hiddenParent and TargetFrame._parent ==
 check(NyteFramesDB.profiles.Default.calibrated and NyteFramesDB.profiles.Default.frames.player.pos, "calibrated")
 check(NyteFramesDB.profiles.Default.frames.player.width == math.floor(195 * 768 / 1037 + 0.5), "size scaled to UI")
 ns.Settings.Show("target")
-check(_G.NyteFramesSettings and _G.NyteFramesSettings._shown, "settings window opens on /nf")
+check(_G.NyteCoreSettings and _G.NyteCoreSettings._shown and ns.NC.ui.settings.tab == "frames",
+  "/nf opens the Nyte UI window on the Frames tab")
+check(ns.NC.modules.frames and ns.NC.modules.frames.title == "Frames" and ns.NC.modules.frames.owner == ns.DB.db,
+  "Frames tab registered with Nyte Frames' db")
 ns.profile.frames.player.powerHeightPct = 0
 ns.Frames.Refresh("player")
 check(not pb.power._shown, "power 0 hides the power bar")
@@ -785,13 +874,32 @@ do
     end
   end
   check(#bad == 0, "settings pages have no overlapping controls: " .. table.concat(bad, "; "))
-  local win = _G.NyteFramesSettings
-  check(win._anchors and win._anchors.TOP and not win._point, "settings window is pinned by its top (tabs don't move between pages)")
-  win.GetLeft = function() return 300 end
-  win.GetTop = function() return 900 end
-  win._scripts.OnDragStop(win)
-  check(win._anchors.TOPLEFT and win._anchors.TOPLEFT.rp == "BOTTOMLEFT", "after a drag it's pinned by its top-left")
+  -- every control on the tab is a NyteCore widget (styled by StyleFrame)
+  local W = ns.Settings.widgets
+  local notNyte = {}
+  for name, w in pairs(W) do
+    if name ~= "tabs" and w.kind and not (w.nyteStyle or (w.box and w.box.nyteStyle) or (w.slider and w.slider.nyteStyle)
+        or (w.button and w.button.nyteStyle)) then
+      notNyte[#notNyte + 1] = name
+    end
+  end
+  check(#notNyte == 0, "settings controls are NyteCore widgets: " .. table.concat(notNyte, ", "))
+  check(W.enabled and W.enabled.box.nyteStyle, "per-frame 'replaces the Blizzard frame' toggle kept")
+  ns.Settings.Show("player")
+  W.enabled._scripts.OnClick(W.enabled)
+  check(ns.profile.frames.player.enabled == false, "turning a frame off saves it")
+  W.enabled._scripts.OnClick(W.enabled)
+  check(ns.profile.frames.player.enabled == true, "and back on")
+  ns.Settings.Show("party")
+  check(not ns.Settings.widgets.hlOn:IsShown(), "debuff highlight section starts collapsed")
+  W.hlToggle._scripts.OnClick(W.hlToggle)
+  check(ns.Settings.widgets.hlOn:IsShown() and ns.Settings.widgets.hlOn._shown, "it opens")
+  W.hlToggle._scripts.OnClick(W.hlToggle)
   ns.Settings.Toggle()
+  check(not _G.NyteCoreSettings._shown, "/nf toggles the window closed")
+  SlashCmdList.NYTECORE("")
+  check(_G.NyteCoreSettings._shown and ns.NC.ui.settings.tab == "frames", "/nyte opens it on the last tab")
+  ns.NC:CloseSettings()
 end
 
 -- M7: Blizzard aura bridge, overlays, cast bars
@@ -1163,7 +1271,11 @@ do
   check(DB.Rename("Shared", "Main") == "Main" and DB.ProfileName() == "Main" and NyteFramesDB.chars[DB.CharKey()] == "Main", "rename the active profile follows the character")
   check(not DB.Delete("Main"), "can't delete the profile in use")
   check(DB.Delete("Fresh") and NyteFramesDB.profiles.Fresh == nil, "delete another profile")
-  check(DB.Reset("Main") and ns.profile.frames.player.width == DB.DEFAULTS.frames.player.width and ns.profile.roleOverrides.Tanky == "TANK", "reset keeps role overrides")
+  -- reset re-lays out at once through the db callback (calibrated to the UI size)
+  check(DB.Reset("Main") and ns.profile.frames.player.width ~= 260 and ns.profile.calibrated, "reset back to the defaults")
+  check(ns.profile.roleOverrides.Tanky == "TANK", "reset keeps role overrides")
+  ns.NC.dbs.NyteFrames:ResetProfile()
+  check(ns.profile.roleOverrides.Tanky == "TANK", "reset from the Nyte UI Profiles tab keeps role overrides too")
 
   -- window flow
   ns.Profiles.Show("export")
@@ -1393,6 +1505,8 @@ do
 end
 
 check(#ns.errors == 0, "addon caught errors: " .. table.concat(ns.errors, " | "))
+check(#handlerErrors == 0, "errors reached the error handler: " .. table.concat(handlerErrors, " | "))
+check(#NyteCore.errors == 0, "NyteCore caught errors: " .. table.concat(NyteCore.errors, " | "))
 
 io.write(string.format("load_spec: %s (%d failure(s))\n", failed == 0 and "ok" or "FAILED", failed))
 return failed
