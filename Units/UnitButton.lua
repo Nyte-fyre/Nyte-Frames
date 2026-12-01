@@ -356,18 +356,11 @@ function UB.Layout(b)
   UB.UpdateAll(b)
 end
 
--- Position: saved pos, else the reference layout scaled to this screen.
+-- Position: group buttons sit in their group's cell (placeFn); single
+-- frames belong to their NyteCore mover (Config/Movers.lua).
 function UB.Place(b)
   if b.placeFn then return b.placeFn(b) end
-  local cfg = cfgOf(b)
-  b:ClearAllPoints()
-  local p = cfg.pos
-  if p and p.point then
-    b:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, p.y or 0)
-  else
-    local r = cfg.refPos or { x = 0, y = 0 }
-    b:SetPoint("CENTER", UIParent, "CENTER", r.x, r.y)
-  end
+  NF.Movers.PlaceSingle(b)
 end
 
 ---------------------------------------------------------------------------

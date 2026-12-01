@@ -96,6 +96,7 @@ local function startup()
   NF.Compat.Run()
   NF.Probe.Start()
   NF.Roles.Init()
+  NF.Movers.Init()
   NF.Frames.Spawn()
   NF.Blizzard.Apply()
 end
@@ -127,7 +128,8 @@ NF.commands = commands
 -- this file loads, so it's looked up when help runs)
 NF.HELP = {
   { "/nf", "open the Frames tab of the Nyte UI window (/nyte)" },
-  { "/nf unlock | lock", "move and resize frames" },
+  { "/nf unlock | lock", "move frames (the same as /nyte unlock)" },
+  { "/nf unlock raid | party", "unlock with the raid block or the party column" },
   { "/nf role [name] tank|healer|dps|auto", "set a role (Shift+right-click a frame too)" },
   { "/nf role refresh", "re-check everyone's talents (after a respec)" },
   { "/nf probe", "probe status (it records automatically)" },
@@ -154,12 +156,17 @@ commands.help = function()
 end
 
 commands.config = function() NF.Settings.Toggle() end
-commands.unlock = function() NF.EditMode.Unlock() end
+-- unlocking is NyteCore's (one set of movers for every Nyte addon);
+-- "/nf unlock raid" shows the raid block instead of the party column
+commands.unlock = function(rest)
+  rest = (rest or ""):lower()
+  NF.Movers.Unlock((rest == "raid" or rest == "party") and rest or nil)
+end
 commands.role = function(rest) NF.RoleMenu.Command(rest) end
 commands.auras = function(rest)
   if (rest or ""):lower() == "dump" then NF.AuraBridge.Dump() else NF.AuraBridge.Report() end
 end
-commands.lock = function() NF.EditMode.Lock() end
+commands.lock = function() NF.Movers.Lock() end
 commands.settings = commands.config
 
 commands.errors = function()

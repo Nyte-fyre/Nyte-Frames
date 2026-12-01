@@ -20,29 +20,13 @@ Party.placed = {}   -- [button] = Sorting.Place entry
 local function cfg() return NF.profile.frames.party end
 
 ---------------------------------------------------------------------------
--- Geometry: offsets from the screen center (same space as saved positions)
+-- Geometry: each button sits in its cell of the party anchor (the NyteCore
+-- mover "frames:party", Config/Movers.lua).
 ---------------------------------------------------------------------------
-function Party.Anchor() return NF.GroupLayout.Anchor(cfg()) end
-
-function Party.CellCenter(colFromRight, rowFromBottom)
-  return NF.GroupLayout.CellCenter(cfg(), colFromRight, rowFromBottom)
-end
-
--- Rectangle covering a full column (used by unlock mode): cx, cy, w, h
-function Party.GroupRect() return NF.GroupLayout.Rect(cfg(), 1, Party.SIZE) end
-
--- Unlock mode drop: new group rect -> offset and cell size.
-function Party.SetGroupRect(cx, cy, w, h, resized)
-  NF.GroupLayout.SetRect(cfg(), 1, Party.SIZE, cx, cy, w, h, resized)
-  Party.Refresh()
-end
-
 local function placeButton(b)
   local e = Party.placed[b]
   if not e then return end
-  local x, y = Party.CellCenter(e.colFromRight, e.rowFromBottom)
-  b:ClearAllPoints()
-  b:SetPoint("CENTER", UIParent, "CENTER", x, y)
+  NF.GroupLayout.PlaceCell(b, NF.Movers.Anchor("party"), cfg(), e)
 end
 
 ---------------------------------------------------------------------------
@@ -148,6 +132,7 @@ function Party.Apply()
   NF.RunOOC("party-layout", function()
     Party.Create()
     if #Party.buttons == 0 then return end
+    NF.Movers.Sync("party")
     local members = Party.Active() and Party.Members() or {}
     local placed = NF.Sorting.Place(NF.Sorting.PartyColumns(members), 1)
     for i, b in ipairs(Party.buttons) do
@@ -165,17 +150,18 @@ function Party.Apply()
         applyPet(i, nil)
       end
     end
-    if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
+    if NF.Movers.active then NF.Movers.RefreshPreview() end
     NF.AuraBridge.ScheduleGroup()
   end)
 end
 
 -- Size/text settings changed, or the player frame moved.
 function Party.Refresh()
+  NF.Movers.Sync("party")
   for _, b in ipairs(Party.buttons) do UB.Layout(b) end
   -- turning pets on/off changes unit watch: re-apply out of combat
   if #Party.pets > 0 then Party.Apply() end
-  if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
+  if NF.Movers.active then NF.Movers.RefreshPreview() end
 end
 
 -- a pet was summoned / dismissed: refresh that owner's pet button

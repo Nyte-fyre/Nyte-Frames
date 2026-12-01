@@ -77,6 +77,7 @@ function Frames.Spawn()
   NF.RunOOC("spawn", function()
     Frames.Calibrate()
     for _, def in ipairs(Frames.SINGLE) do spawn(def) end
+    NF.Movers.RegisterSingles() -- NyteCore places them from here on
     Frames.UpdateAll()
     NF.Party.Apply()
     NF.Raid.Apply()
@@ -86,23 +87,15 @@ function Frames.Spawn()
   end)
 end
 
--- Back to the default size and position (keeps the Enabled choice).
+-- Back to the default size and position (keeps the Enabled choice). The
+-- position is NyteCore's mover: reset it too.
 function Frames.ResetFrame(key)
   local old = NF.profile.frames[key]
   local def = NF.DB.Copy(NF.DB.DEFAULTS.frames[key])
   Frames.ScaleFrame(def)
   if old then def.enabled = old.enabled end
   NF.profile.frames[key] = def
-  Frames.Refresh(key)
-end
-
--- Move a frame (center offset from the screen center) and/or resize it.
-function Frames.SetGeometry(key, x, y, w, h)
-  local cfg = NF.profile.frames[key]
-  if not cfg then return end
-  if x and y then cfg.pos = { point = "CENTER", relPoint = "CENTER", x = x, y = y } end
-  if w then cfg.width = w end
-  if h then cfg.height = h end
+  NF.Movers.Reset(key)
   Frames.Refresh(key)
 end
 

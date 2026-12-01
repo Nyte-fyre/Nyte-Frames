@@ -73,16 +73,26 @@ function FrameMethods.GetWidth(self) return self._w or 1024 end
 function FrameMethods.SetSize(self, w, h) self._w, self._h = w, h end
 function FrameMethods.SetWidth(self, w) self._w = w end
 function FrameMethods.SetHeight(self, h) self._h = h end
-function FrameMethods.ClearAllPoints(self) self._point = nil self._anchors = {} end
+function FrameMethods.ClearAllPoints(self) self._point = nil self._anchors = {} self._anchor = nil end
+-- unit vectors of each anchor point from a frame's center
+local POINTS = { CENTER = { 0, 0 }, TOP = { 0, 1 }, BOTTOM = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 },
+  TOPLEFT = { -1, 1 }, TOPRIGHT = { 1, 1 }, BOTTOMLEFT = { -1, -1 }, BOTTOMRIGHT = { 1, -1 } }
 function FrameMethods.SetPoint(self, p, rel, rp, x, y)
   self._anchors = self._anchors or {}
+  if type(rel) == "number" then x, y, rel, rp = rel, rp, nil, nil end
+  if type(rel) == "string" then rel = _G[rel] end
   if type(rel) == "table" then self._anchors[p] = { rel = rel, rp = rp } end
-  if type(rel) == "number" then x, y = rel, rp end
   if p == "CENTER" then self._point = { x = x or 0, y = y or 0 } end
+  -- the last point set decides where the frame is (enough for these tests)
+  self._anchor = { p = p, rel = rel or UIParent, rp = rp or p, x = x or 0, y = y or 0 }
 end
 function FrameMethods.GetCenter(self)
-  if self._point then return 512 + self._point.x, 384 + self._point.y end
-  return 512, 384
+  local a = self._anchor
+  if not a or a.rel == self or not POINTS[a.p] then return 512, 384 end
+  local rx, ry = a.rel:GetCenter()
+  local r, q = POINTS[a.rp] or POINTS.CENTER, POINTS[a.p]
+  return rx + r[1] * a.rel:GetWidth() / 2 + a.x - q[1] * self:GetWidth() / 2,
+         ry + r[2] * a.rel:GetHeight() / 2 + a.y - q[2] * self:GetHeight() / 2
 end
 function FrameMethods.HasFocus() return false end
 function FrameMethods.SetAlpha(self, a) self._alpha = a end
@@ -111,6 +121,12 @@ function CreateFrame(kind, name, parent, template)
   frames[#frames + 1] = o
   if name then _G[name] = o o._name = name end
   return o
+end
+
+-- a frame's center as an offset from the screen center
+local function ctr(f)
+  local x, y = f:GetCenter()
+  return x - 512, y - 384
 end
 
 local addonsLoaded
@@ -452,12 +468,39 @@ if NF_TEST_CORE == "migrate" then
   check(bk and #bdiff == 0, "migrate: old files copied to NyteFramesBackupDB first: " .. table.concat(bdiff, ", "))
   check(NyteFramesDB.global.nyteFramesStore == DB.STORE_VERSION and NyteFramesCharDB.data.nyteFramesStore == DB.STORE_VERSION,
     "migrate: store version recorded")
+  -- Phase 3: positions moved into NyteCore's mover store; pos kept
+  local hp = NyteFramesDB.profiles.Healer
+  local hm = type(hp.nyteMovers) == "table" and hp.nyteMovers["frames:player"]
+  check(hm and hm.x == -250 and hm.y == -180 and hp.positionsVersion == DB.POSITIONS_VERSION,
+    "migrate: saved position moved to the NyteCore mover store")
+  check(hp.frames.player.pos and hp.frames.player.pos.x == -250, "migrate: the old pos is kept")
+  local mx, my = ctr(ns.Frames.byKey.player)
+  check(mx == -250 and my == -180, "migrate: the player frame didn't jump: " .. mx .. "," .. my)
+  check(ns.NC.movers["frames:player"] and ns.NC.movers["frames:player"].frame == ns.Frames.byKey.player,
+    "migrate: the player frame is a NyteCore mover")
+  check(not (NyteFramesDB.profiles.Default.nyteMovers and NyteFramesDB.profiles.Default.nyteMovers["frames:player"]),
+    "migrate: a never-placed profile gets no saved spot (it keeps the default)")
+  -- moving it again is a no-op: a later drag isn't overwritten by the old pos
+  hm.x = -260
+  DB.STORE_STEPS[2](DB.db)
+  DB.MovePositions(hp)
+  check(hp.nyteMovers["frames:player"].x == -260, "migrate: position move runs once per profile")
   -- run it again: nothing changes
   local takenAt = bk.takenAt
   NyteFramesDB.profiles.Healer.frames.player.width = 240 -- a change after the move
   DB.BackupBeforeMigration()
   check(NyteFramesBackupDB.account.profiles.Healer.frames.player.width == 233 and NyteFramesBackupDB.takenAt == takenAt,
     "migrate: the backup is never overwritten")
+  -- an account that ran the 0.19 phase-2 build (store 1): copied again
+  -- before step 2, once
+  NyteFramesDB.global.nyteFramesStore = 1
+  DB.BackupBeforeMigration()
+  local s2 = NyteFramesBackupDB.steps and NyteFramesBackupDB.steps[2]
+  check(s2 and s2.account and s2.account.profiles.Healer.frames.player.width == 240 and NyteFramesBackupDB.account.profiles.Healer.frames.player.width == 233,
+    "migrate: a store-1 account is backed up again before step 2, first backup kept")
+  NyteFramesDB.profiles.Healer.frames.player.width = 250
+  DB.BackupBeforeMigration()
+  check(NyteFramesBackupDB.steps[2].account.profiles.Healer.frames.player.width == 240, "migrate: the step-2 backup is never overwritten")
   NyteFramesDB.global.nyteFramesStore = nil
   NyteFramesBackupDB = nil
   DB.BackupBeforeMigration()
@@ -589,10 +632,16 @@ check(p1 and p4, "party pool of 4 created")
 check(p1.unit == "party2" and p1.role == "HEALER", "priest (healer) sorted first: " .. tostring(p1.unit))
 check(p2.unit == "party1" and p2.role == "DAMAGER", "paladin with no role = DPS second")
 check(watched[p1] and watched[p2] and not watched[p3] and not watched[p4], "only filled slots are watched")
-check(p1._point.y > p2._point.y, "first member sits on top")
 local pc, pl = ns.profile.frames.party, ns.profile.frames.player
-check(math.abs((p2._point.x + pc.width / 2) - (pl.pos.x + pl.width / 2)) < 0.01, "column right edge = player right edge " .. p2._point.x .. " " .. pc.width .. " " .. pl.pos.x .. " " .. pl.width .. " " .. tostring(pc.offset.x))
-check(math.abs((p2._point.y - pc.height / 2) - (pl.pos.y + pl.height / 2 + pc.spacing + pc.offset.y)) < 0.01, "column bottom sits just above the player frame")
+local function partyOnPlayer(label)
+  local _, y1 = ctr(p1)
+  local x2, y2 = ctr(p2)
+  local px, py = ctr(ns.Frames.byKey.player)
+  check(y1 > y2, label .. ": first member sits on top")
+  check(math.abs((x2 + pc.width / 2) - (px + pl.width / 2)) < 0.01, label .. ": column right edge = player right edge " .. x2 .. " " .. px)
+  check(math.abs((y2 - pc.height / 2) - (py + pl.height / 2 + pc.spacing + pc.offset.y)) < 0.01, label .. ": column bottom sits just above the player frame")
+end
+partyOnPlayer("party")
 check(pc.offset.y > 0 and pc.offset.y <= 18, "default group gap scaled from the reference: " .. pc.offset.y)
 -- manual override flips the order
 ns.profile.roleOverrides["Zed Pal"] = "TANK"
@@ -658,59 +707,70 @@ do
   check(not placedNames().partyPets, "pet options only on the party page")
 end
 
--- M4: unlock mode
+-- M4 / NyteCore Phase 3: unlock mode is NyteCore's movers
+local NC = ns.NC
+local function mover(key) return NC.movers["frames:" .. key] end
+local function shown(key) local m = mover(key) return m and m.overlay and m.overlay._shown end
+local function drag(key, x, y)
+  local o = mover(key).overlay
+  o._scripts.OnDragStart(o)
+  o:ClearAllPoints()
+  o:SetPoint("CENTER", UIParent, "CENTER", x, y)
+  o._scripts.OnDragStop(o)
+end
+check(ns.EditMode == nil and _G.NyteFramesUnlockPanel == nil and ns.Snap == nil, "Nyte Frames' own unlock mode is gone")
 inCombat = true
 SlashCmdList.NYTEFRAMES("unlock")
-check(not ns.EditMode.active, "unlock refused in combat")
+check(not NC.moversUnlocked, "unlock refused in combat")
 inCombat = false
-ns.profile.layout.snap = true
-ns.profile.layout.showGrid = false
 SlashCmdList.NYTEFRAMES("unlock")
-local mv = ns.EditMode.movers
-check(ns.EditMode.active and mv.player and mv.target and mv.targettarget and mv.targettargettarget, "movers for every frame")
-local m = mv.player
-m._scripts.OnMouseDown(m)
-m._point = { x = -400.4, y = -330.2 }   -- dropped somewhere empty
-m._scripts.OnDragStop(m)
-local pos = ns.profile.frames.player.pos
-check(pos.x == -400 and pos.y == -330, "drag saved as center offset: " .. pos.x .. "," .. pos.y)
-m._w, m._h = 150.2, 40
-m.grip._scripts.OnMouseUp(m.grip)
-check(ns.profile.frames.player.width == 150 and ns.profile.frames.player.height == 40, "corner resize saved")
-NyteFramesUnlockPanel._scripts.OnKeyDown(NyteFramesUnlockPanel, "LEFT")
-check(ns.profile.frames.player.pos.x == -401, "arrow nudges 1px: " .. ns.profile.frames.player.pos.x)
-NyteFramesUnlockPanel._scripts.OnKeyDown(NyteFramesUnlockPanel, "UP")
-check(ns.profile.frames.player.pos.y == -329, "arrow up nudges: " .. ns.profile.frames.player.pos.y)
--- snap a ToT onto the target's left edge
-local tp = ns.profile.frames.target.pos
-local tm = mv.targettarget
-tm._point = { x = tp.x - ns.profile.frames.target.width / 2 + tm._w / 2 + 3, y = 300 }
-tm._scripts.OnDragStop(tm)
-local tl = ns.profile.frames.targettarget.pos.x - ns.profile.frames.targettarget.width / 2
-local targetLeft = tp.x - ns.profile.frames.target.width / 2
-check(math.abs(tl - targetLeft) <= 0.5, "snapped to target's left edge")
-ns.profile.layout.showGrid = true
-ns.EditMode.Lock() ns.EditMode.Unlock()
-check(ns.EditMode.active, "grid on, unlocked again")
+check(NC.moversUnlocked and ns.Movers.active, "/nf unlock unlocks NyteCore's movers")
+for _, key in ipairs({ "player", "target", "targettarget", "targettargettarget", "party", "boss" }) do
+  check(mover(key) and mover(key).owner == ns.DB.db and shown(key), "NyteCore mover for " .. key .. ", saved in Nyte Frames' db")
+end
+check(not shown("raid"), "raid block hidden while the party column shows")
+-- drag the player frame: saved per profile in our db, the real frame moves
+local pdx, pdy = ctr(ns.Frames.byKey.player)
+drag("player", -400.4, -330.2)
+local pos = ns.profile.nyteMovers["frames:player"]
+check(pos and pos.x == -400 and pos.y == -330, "drag saved in profile.nyteMovers: " .. tostring(pos and pos.x) .. "," .. tostring(pos and pos.y))
+local nx, ny = ctr(ns.Frames.byKey.player)
+check(nx == -400 and ny == -330, "the player frame moved there: " .. nx .. "," .. ny)
+partyOnPlayer("party after the player moved") -- the column still hangs off the player frame
+local o = mover("player").overlay
+o._scripts.OnKeyDown(o, "LEFT")
+check(ns.profile.nyteMovers["frames:player"].x == -401, "arrow nudges 1px")
+-- right-click resets to the default spot
+o._scripts.OnMouseDown(o, "RightButton")
+nx, ny = ctr(ns.Frames.byKey.player)
+check(ns.profile.nyteMovers["frames:player"] == nil and nx == pdx and ny == pdy, "right-click resets the player frame")
 fire("PLAYER_REGEN_DISABLED")
-check(not ns.EditMode.active and not mv.player._shown, "combat locks")
+check(not NC.moversUnlocked and not ns.Movers.active and not o._shown, "combat locks")
 inCombat = false
 -- fake party preview when not grouped
-check(mv.party ~= nil, "party mover exists")
 inGroup = false
 fire("GROUP_ROSTER_UPDATE")
-ns.EditMode.Unlock()
-local fk = ns.EditMode.fakes
+SlashCmdList.NYTEFRAMES("unlock")
+local fk = ns.Movers.fakes
 check(#fk == 4 and fk[1]._shown and fk[1].name._text == "Brakka" and fk[2].name._text == "Lumen", "fake preview sorted T,H,D,D")
 check(not watched[p1] and not watched[p2], "real party buttons released when solo")
--- dragging the party mover moves the group offset
-local pm = mv.party
-local before = ns.profile.frames.party.offset.x
-pm._point.x = pm._point.x - 200
-pm._scripts.OnDragStop(pm)
-check(ns.profile.frames.party.offset.x <= before - 190, "party drag sets offset: " .. ns.profile.frames.party.offset.x)
-ns.EditMode.Lock()
-check(not fk[1]._shown, "preview hidden on lock")
+-- dragging the party block moves it off the player frame
+local fx, fy = ctr(fk[1])
+local ax, ay = ctr(ns.Movers.Anchor("party"))
+drag("party", ax - 200, ay)
+local fx2 = ctr(fk[1])
+check(ns.profile.nyteMovers["frames:party"] and math.abs(fx2 - (fx - 200)) < 0.01, "party drag moves the column: " .. fx .. " -> " .. fx2)
+SlashCmdList.NYTEFRAMES("lock")
+check(not fk[1]._shown and not NC.moversUnlocked, "preview hidden on lock")
+-- a wider cell keeps the dragged column's bottom-right corner in place
+local brx = ax - 200 + ns.Movers.Anchor("party"):GetWidth() / 2
+pc.width = pc.width + 20
+ns.Frames.Refresh("party")
+local nax = ctr(ns.Movers.Anchor("party"))
+check(math.abs(nax + ns.Movers.Anchor("party"):GetWidth() / 2 - brx) < 1, "resize keeps the column's corner")
+pc.width = pc.width - 20
+ns.Frames.Refresh("party")
+NC:ResetMover("frames:party")
 inGroup = true
 
 -- M6: raid frames, worked example, roles chain
@@ -755,7 +815,7 @@ check(not watched[_G.NyteFrames_Party1], "party frames off in a raid")
 local r1 = ns.Raid.buttons[1]
 local own = {}
 for b, e in pairs(ns.Raid.placed) do if e then own[e.column] = own[e.column] or b end end
-check(own[2]._point.x < own[1]._point.x and own[3]._point.x < own[2]._point.x, "columns grow left")
+check(ctr(own[2]) < ctr(own[1]) and ctr(own[3]) < ctr(own[2]), "columns grow left")
 -- wrapping: 2 columns per row puts column 3 above column 1
 ns.profile.frames.raid.maxColumnsPerRow = 2
 ns.Raid.Apply()
@@ -840,18 +900,18 @@ SlashCmdList.NYTEFRAMES("role D1 auto")
 check(ns.profile.roleOverrides.D1 == nil, "/nf role auto clears it")
 check(_G.NyteFrames_Raid1._attr["shift-type2"] == "nfRoleMenu", "shift-right-click opens the role menu")
 -- in a raid, unlock previews the raid block
-ns.EditMode.Unlock()
-check(ns.EditMode.previewMode == "raid" and ns.EditMode.movers.raid and ns.EditMode.movers.raid._shown, "raid mover in a raid")
-check(not (ns.EditMode.movers.party and ns.EditMode.movers.party._shown), "party mover hidden in raid mode")
-ns.EditMode.Lock()
+SlashCmdList.NYTEFRAMES("unlock")
+check(ns.Movers.previewMode == "raid" and shown("raid"), "raid mover in a raid")
+check(not shown("party"), "party mover hidden in raid mode")
+SlashCmdList.NYTEFRAMES("lock")
 inRaid = false
-ns.EditMode.Unlock()
-check(ns.EditMode.previewMode == "party", "solo unlock previews party")
-NyteFramesUnlockPanel.preview._scripts.OnClick(NyteFramesUnlockPanel.preview)
-local shown = 0
-for _, f in ipairs(ns.EditMode.fakes) do if f._shown then shown = shown + 1 end end
-check(ns.EditMode.previewMode == "raid" and shown == 24, "fake raid preview shows 24 others: " .. shown)
-ns.EditMode.Lock()
+SlashCmdList.NYTEFRAMES("unlock")
+check(ns.Movers.previewMode == "party" and shown("party"), "solo unlock previews party")
+SlashCmdList.NYTEFRAMES("unlock raid")
+local nfake = 0
+for _, f in ipairs(ns.Movers.fakes) do if f._shown then nfake = nfake + 1 end end
+check(ns.Movers.previewMode == "raid" and shown("raid") and not shown("party") and nfake == 24, "/nf unlock raid shows the fake raid: " .. nfake)
+SlashCmdList.NYTEFRAMES("lock")
 
 -- settings window: no two controls overlap on any page, columns don't collide
 do
@@ -1170,18 +1230,20 @@ local B = ns.Boss.buttons
 check(#B == 5 and watched[B[1]] and watched[B[5]], "5 boss buttons with unit watch")
 check(B[1].castBar ~= nil, "boss cast bars")
 -- preview when no boss exists
-ns.EditMode.Unlock()
-check(ns.EditMode.movers.boss and ns.EditMode.movers.boss._shown, "boss stack mover")
-ns.EditMode.Lock()
+SlashCmdList.NYTEFRAMES("unlock")
+check(shown("boss") and ns.Movers.bossFakes[1] and ns.Movers.bossFakes[1]._shown, "boss stack mover and preview")
+SlashCmdList.NYTEFRAMES("lock")
 units.boss1, units.boss2, units.boss3 = true, true, true
 TARGET_IS = "boss2"
 fire("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
 check(ns.Boss.slot[B[1]] == 0 and ns.Boss.slot[B[3]] == 1 and ns.Boss.slot[B[2]] == 2, "targeted boss2 leaves the stack, boss3 moves down")
 check(B[2]._alpha == ns.Boss.FADED and B[1]._alpha == 1, "targeted boss faded")
-check(B[1]._point.y < B[3]._point.y, "stack grows up")
-local tcfg = ns.profile.frames.target
-local tttTop = ns.profile.frames.targettargettarget.pos.y + ns.profile.frames.targettargettarget.height / 2
-check(B[1]._point.y - ns.profile.frames.boss.height / 2 > tttTop, "stack sits above the ToT column")
+local _, b1y = ctr(B[1])
+local _, b3y = ctr(B[3])
+check(b1y < b3y, "stack grows up")
+local _, tttY = ctr(ns.Frames.byKey.targettargettarget)
+local tttTop = tttY + ns.profile.frames.targettargettarget.height / 2
+check(b1y - ns.profile.frames.boss.height / 2 > tttTop, "stack sits above the ToT column")
 -- in combat: only the fade changes
 inCombat = true
 TARGET_IS = "boss3"
@@ -1479,7 +1541,7 @@ do
   local chunk = loadstring(tpl, "@Locales/_template.lua")
   check(chunk, "translation template is valid Lua")
   if chunk then chunk("NyteFrames", ns) end
-  check(rawget(L, "Offline") == "Offline" and rawget(L, "Reset all frames") == "Reset all frames", "template fills every key with itself")
+  check(rawget(L, "Offline") == "Offline" and rawget(L, "Unlock frames") == "Unlock frames", "template fills every key with itself")
   local n = 0
   for k, v in pairs(L) do
     n = n + 1

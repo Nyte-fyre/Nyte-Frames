@@ -29,7 +29,6 @@ Core\CombatQueue.lua
 Core\Probe.lua
 
 Layout\Sorting.lua
-Layout\Snap.lua
 Layout\RoleRules.lua
 
 Units\UnitButton.lua
@@ -45,7 +44,7 @@ Units\AuraBridge.lua
 Units\CastBar.lua
 Blizzard.lua
 Config\Settings.lua
-Config\EditMode.lua
+Config\Movers.lua
 Config\RoleMenu.lua
 Config\ImportExport.lua
 Config\Profiles.lua

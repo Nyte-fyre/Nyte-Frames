@@ -11,6 +11,11 @@
 - Profiles: Nyte Frames' profiles show up in the Nyte UI **Profiles** tab (switch, create, copy, rename, reset, delete, one profile for every Nyte addon). `/nf profiles` opens it. Resetting a profile still keeps your role overrides
 - Saved settings: your existing profiles are used as they are, nothing is converted or removed. Before the first load on this version, a copy of the old settings is kept in `NyteFramesBackupDB`
 - `/nf export` / `/nf import` still use the Nyte Frames window for now
+- Moving frames: unlock mode is now NyteCore's, shared with every Nyte addon: one set of movers, one grid and snap, one Movers tab (`/nyte unlock`, or `/nf unlock` as before). Drag, arrow keys nudge (Shift = 10), right-click resets. Positions are still saved per profile
+- `/nf unlock raid` (or Unlock frames on the Raid page) shows the raid block instead of the party column
+- Your frames stay where they were: saved positions move to the new store once (the old values are kept, and the settings file is backed up again first)
+- The party / raid block still hangs off the player frame until you drag it; once dragged it stays put on its own
+- Sizes are set on the Frames tab (the mover no longer has a resize corner)
 
 ## v0.18.0
 

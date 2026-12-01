@@ -23,23 +23,12 @@ Raid.placed = {}
 
 local function cfg() return NF.profile.frames.raid end
 
-function Raid.CellCenter(colFromRight, rowFromBottom)
-  return GL.CellCenter(cfg(), colFromRight, rowFromBottom)
-end
-
-function Raid.GroupRect() return GL.Rect(cfg(), Raid.PREVIEW_COLS, Raid.COLUMN) end
-
-function Raid.SetGroupRect(cx, cy, w, h, resized)
-  GL.SetRect(cfg(), Raid.PREVIEW_COLS, Raid.COLUMN, cx, cy, w, h, resized)
-  Raid.Refresh()
-end
-
+-- each button sits in its cell of the raid anchor (the NyteCore mover
+-- "frames:raid", Config/Movers.lua); the mover covers a 25-player block
 local function placeButton(b)
   local e = Raid.placed[b]
   if not e then return end
-  local x, y = Raid.CellCenter(e.colFromRight, e.rowFromBottom)
-  b:ClearAllPoints()
-  b:SetPoint("CENTER", UIParent, "CENTER", x, y)
+  GL.PlaceCell(b, NF.Movers.Anchor("raid"), cfg(), e)
 end
 
 function Raid.Active()
@@ -92,6 +81,7 @@ function Raid.Apply()
   NF.RunOOC("raid-layout", function()
     Raid.Create()
     if #Raid.buttons == 0 then return end
+    NF.Movers.Sync("raid")
     local placed = {}
     if Raid.Active() then
       NF.Roles.ScanRoster()
@@ -113,16 +103,17 @@ function Raid.Apply()
       end
     end
     Raid.columns = placed
-    if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
+    if NF.Movers.active then NF.Movers.RefreshPreview() end
     NF.AuraBridge.ScheduleGroup()
   end)
 end
 
 function Raid.Refresh()
+  NF.Movers.Sync("raid")
   for _, b in ipairs(Raid.buttons) do
     if Raid.placed[b] then UB.Layout(b) end
   end
-  if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
+  if NF.Movers.active then NF.Movers.RefreshPreview() end
 end
 
 -- Roster events come in bursts while a raid forms: re-sort at most every 0.3s.

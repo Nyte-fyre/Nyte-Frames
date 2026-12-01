@@ -31,55 +31,43 @@ local function slotHeight()
   return c.height + (c.castBar and Boss.CAST_SPACE or 0) + (c.spacing or 4)
 end
 
--- Bottom-left corner of the stack: above whichever of target / ToT / ToToT
--- reaches highest, lined up with the target frame's left edge.
-function Boss.Anchor()
+-- The stack hangs off its anchor (the NyteCore mover "frames:boss",
+-- Config/Movers.lua), measured from the anchor's bottom-left corner.
+function Boss.StackHeight()
+  return Boss.SIZE * slotHeight() - (cfg().spacing or 4)
+end
+
+-- Slot center relative to the anchor's BOTTOMLEFT. The cast bar hangs under
+-- each frame, so it's part of the slot below the frame.
+function Boss.SlotOffset(slot)
+  local c = cfg()
+  local castH = c.castBar and Boss.CAST_SPACE or 0
+  return c.width / 2, slot * slotHeight() + castH + c.height / 2
+end
+
+-- Default spot (a NyteCore defaultPoint): above whichever of target / ToT /
+-- ToToT reaches highest, lined up with the target frame's left edge, plus
+-- the saved offset. Re-measured when frames are locked again.
+function Boss.DefaultPoint()
   local f = NF.profile.frames
-  local t = f.target
-  local tp = t.pos or { x = 0, y = 0 }
-  local top = (tp.y or 0) + t.height / 2
+  local tx, ty = NF.Movers.Center("target")
+  local top = ty + f.target.height / 2
   for _, key in ipairs({ "targettarget", "targettargettarget" }) do
     local c = f[key]
-    if c.enabled and c.pos then top = math.max(top, c.pos.y + c.height / 2) end
+    if c.enabled then
+      local _, y = NF.Movers.Center(key)
+      top = math.max(top, y + c.height / 2)
+    end
   end
   local c = cfg()
-  return (tp.x or 0) - t.width / 2 + (c.offset.x or 0), top + (c.spacing or 4) + (c.offset.y or 0)
-end
-
-function Boss.SlotCenter(slot)
-  local c = cfg()
-  local ax, ay = Boss.Anchor()
-  -- the cast bar hangs under each frame, so it's part of the slot below the frame
-  local castH = c.castBar and Boss.CAST_SPACE or 0
-  return ax + c.width / 2, ay + slot * slotHeight() + castH + c.height / 2
-end
-
--- unlock mode: the whole stack (5 slots)
-function Boss.GroupRect()
-  local c = cfg()
-  local ax, ay = Boss.Anchor()
-  local h = Boss.SIZE * slotHeight() - (c.spacing or 4)
-  return ax + c.width / 2, ay + h / 2, c.width, h
-end
-
-function Boss.SetGroupRect(cx, cy, w, h, resized)
-  local c = cfg()
-  if resized then
-    c.width = math.max(40, math.floor(w + 0.5))
-    local per = (h + (c.spacing or 4)) / Boss.SIZE
-    c.height = math.max(12, math.floor(per - (c.spacing or 4) - (c.castBar and Boss.CAST_SPACE or 0) + 0.5))
-  end
-  local ax, ay = Boss.Anchor()
-  local bh = Boss.SIZE * slotHeight() - (c.spacing or 4)
-  c.offset.x = math.floor((c.offset.x or 0) + (cx - c.width / 2 - ax) + 0.5)
-  c.offset.y = math.floor((c.offset.y or 0) + (cy - bh / 2 - ay) + 0.5)
-  Boss.Refresh()
+  return { "BOTTOMLEFT", UIParent, "CENTER",
+    tx - f.target.width / 2 + (c.offset.x or 0), top + (c.spacing or 4) + (c.offset.y or 0) }
 end
 
 local function placeButton(b)
-  local x, y = Boss.SlotCenter(Boss.slot[b] or 0)
+  local dx, dy = Boss.SlotOffset(Boss.slot[b] or 0)
   b:ClearAllPoints()
-  b:SetPoint("CENTER", UIParent, "CENTER", x, y)
+  b:SetPoint("CENTER", NF.Movers.Anchor("boss"), "BOTTOMLEFT", dx, dy)
 end
 
 ---------------------------------------------------------------------------
@@ -104,6 +92,8 @@ end
 function Boss.Apply()
   NF.RunOOC("boss-layout", function()
     Boss.Create()
+    if #Boss.buttons == 0 then return end
+    NF.Movers.Sync("boss")
     local slot = 0
     for _, b in ipairs(Boss.buttons) do
       local exists = Plain(Try(UnitExists, b.unit)) == true
@@ -124,7 +114,7 @@ function Boss.Apply()
       end
     end
     Boss.UpdateFade()
-    if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
+    if NF.Movers.active then NF.Movers.RefreshPreview() end
   end)
 end
 
@@ -136,8 +126,9 @@ function Boss.UpdateFade()
 end
 
 function Boss.Refresh()
+  NF.Movers.Sync("boss")
   for _, b in ipairs(Boss.buttons) do UB.Layout(b) end
-  if NF.EditMode and NF.EditMode.active then NF.EditMode.RefreshPreview() end
+  if NF.Movers.active then NF.Movers.RefreshPreview() end
 end
 
 local function onTargetChanged()

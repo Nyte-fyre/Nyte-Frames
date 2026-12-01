@@ -18,16 +18,16 @@ DB.SCHEMA = 2
 DB.DEFAULT_PROFILE = "Default"
 
 -- Reference screen the default layout was measured on (author's screenshot).
--- Positions are stored as offsets from UIParent's CENTER in reference pixels
--- and scaled by UIParent height / REF_H the first time a frame is placed;
--- after that, real offsets are saved on drag.
+-- Default positions are offsets from UIParent's CENTER in reference pixels,
+-- scaled by UIParent height / REF_H. Since 0.19 a moved frame's position is
+-- NyteCore's (profile.nyteMovers, Config/Movers.lua).
 DB.REF_W, DB.REF_H = 1917, 1037
 
 local function frameDefaults(t)
   local base = {
     enabled = true,
     width = 120, height = 40,
-    pos = nil,                 -- { point, relPoint, x, y } once placed/dragged
+    pos = nil,                 -- before 0.19: { point, relPoint, x, y }; now read only to move it to nyteMovers
     refPos = { x = 0, y = 0 }, -- center offset in reference pixels
     powerHeightPct = 20,       -- 0 hides the power bar
     textMode = nil,            -- nil = use general.textMode
@@ -119,7 +119,7 @@ DB.DEFAULTS = {
         bigBossDebuffs = true, onlyDispellable = false } }),
   },
   roleOverrides = {},          -- [characterName] = "TANK" | "HEALER" | "DAMAGER"
-  layout = { grid = 16, showGrid = false, snap = true },
+  layout = { grid = 16, showGrid = false, snap = true }, -- old unlock-mode options; NyteCore's movers have their own
 }
 
 ---------------------------------------------------------------------------
@@ -184,11 +184,12 @@ end
 -- writes the per-character backup on logout.
 --
 -- Before the first bind, the old files are copied into NyteFramesBackupDB
--- (its own SavedVariable, never read by the addon). STORE_VERSION numbers
--- the storage format; each step runs once and is recorded, so running the
--- migration again changes nothing.
+-- (its own SavedVariable, never read by the addon); before each later store
+-- step the account file is copied again (backup.steps[n]). STORE_VERSION
+-- numbers the storage format; each step runs once and is recorded, so
+-- running the migration again changes nothing.
 ---------------------------------------------------------------------------
-DB.STORE_VERSION = 1 -- 1 = NyteCore NewDB (Nyte Frames 0.19)
+DB.STORE_VERSION = 2 -- 1 = NyteCore NewDB, 2 = positions in NyteCore movers (Nyte Frames 0.19)
 
 -- The NyteCore db object (set in DB.Init).
 DB.db = nil
@@ -212,10 +213,17 @@ function DB.BackupBeforeMigration()
   bk.chars = type(bk.chars) == "table" and bk.chars or {}
   local acct = NyteFramesDB
   local fromVersion = type(acct) == "table" and tonumber(acct.global and acct.global.nyteFramesStore) or 0
-  if bk.account == nil and fromVersion < DB.STORE_VERSION and type(acct) == "table" then
+  if bk.account == nil and fromVersion < 1 and type(acct) == "table" then
     bk.account = deepCopy(acct)
     bk.takenAt = time and time() or 0
     bk.takenBy = NF.VERSION
+  elseif fromVersion >= 1 and fromVersion < DB.STORE_VERSION and type(acct) == "table" then
+    -- already on NyteCore: copy the file once more before the next step
+    bk.steps = type(bk.steps) == "table" and bk.steps or {}
+    local step = fromVersion + 1
+    if bk.steps[step] == nil then
+      bk.steps[step] = { account = deepCopy(acct), takenAt = time and time() or 0, takenBy = NF.VERSION }
+    end
   end
   local key = charKey()
   if bk.chars[key] == nil and type(NyteFramesCharDB) == "table" and next(NyteFramesCharDB) ~= nil
@@ -224,11 +232,42 @@ function DB.BackupBeforeMigration()
   end
 end
 
+-- Frame positions move from frames[key].pos into NyteCore's mover store
+-- (profile.nyteMovers["frames:<key>"], the same CENTER offsets from
+-- UIParent). pos itself is left in place (old exports and the backup read
+-- it). Groups (party / raid / boss) had no position of their own, only an
+-- offset from the frames they hang off; that offset stays the group's
+-- default spot, so they need nothing here. Stamped per profile, so profiles
+-- that arrive later (an import, an old copy) move over when they're used.
+DB.POSITIONS_VERSION = 1
+local SINGLE_KEYS = { "player", "target", "targettarget", "targettargettarget", "focus", "pet" }
+function DB.MovePositions(p)
+  if type(p) ~= "table" or (tonumber(p.positionsVersion) or 0) >= DB.POSITIONS_VERSION then return false end
+  local frames = type(p.frames) == "table" and p.frames or {}
+  for _, key in ipairs(SINGLE_KEYS) do
+    local pos = type(frames[key]) == "table" and frames[key].pos
+    if type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number"
+        and pos.x == pos.x and pos.y == pos.y -- not NaN
+        and (pos.point == nil or pos.point == "CENTER") and (pos.relPoint == nil or pos.relPoint == "CENTER") then
+      if type(p.nyteMovers) ~= "table" then p.nyteMovers = {} end
+      local id = "frames:" .. key
+      if p.nyteMovers[id] == nil then
+        p.nyteMovers[id] = { x = math.floor(pos.x + 0.5), y = math.floor(pos.y + 0.5) }
+      end
+    end
+  end
+  p.positionsVersion = DB.POSITIONS_VERSION
+  return true
+end
+
 -- Steps after the bind, by store version. Each one is safe to repeat.
 DB.STORE_STEPS = {
   [1] = function(db)
     -- nothing in the profiles changes shape; the step records that this
     -- account and this character are on the NyteCore store
+  end,
+  [2] = function(db)
+    for _, p in pairs(NyteFramesDB.profiles) do DB.MovePositions(p) end
   end,
 }
 
@@ -253,6 +292,7 @@ end
 local function adopt(db)
   local p = db.profile
   fill(p, DB.DEFAULTS)
+  DB.MovePositions(p) -- a profile from before 0.19 that arrived later
   DB.profile, DB.profileName = p, db.profileName
   NF.profile = p
   DB.keptRoles = p.roleOverrides
@@ -357,6 +397,8 @@ end
 -- that only apply on load (which frames replace Blizzard's).
 function DB.Changed(why)
   NF.RunOOC("profile-changed", function()
+    DB.MovePositions(NF.profile) -- an import replaced the profile in place
+    if NF.Movers then pcall(NF.Movers.ApplyAll) end
     if NF.Frames then
       NF.Frames.Calibrate()
       pcall(NF.Frames.Refresh)

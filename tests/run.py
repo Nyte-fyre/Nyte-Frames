@@ -10,7 +10,7 @@ import sys
 from lupa.lua51 import LuaRuntime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SPECS = ["tests/sorting_spec.lua", "tests/snap_spec.lua", "tests/roles_spec.lua", "tests/load_spec.lua",
+SPECS = ["tests/sorting_spec.lua", "tests/roles_spec.lua", "tests/load_spec.lua",
          # load_spec again with a too-old / missing NyteCore (clean disable)
          ("tests/load_spec.lua", "old"), ("tests/load_spec.lua", "missing"),
          # an old (0.18) saved file moving onto NyteCore's NewDB
