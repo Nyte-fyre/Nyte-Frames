@@ -1514,8 +1514,16 @@ do
   NC:ResetMover("frames:pet")
   local pfx, pfy = ctr(pf)
   local plx, ply = ctr(pl)
-  check(math.abs(pfx + pf:GetWidth() / 2 - (plx - pl:GetWidth() / 2 - 4)) < 1
-    and math.abs(pfy - pf:GetHeight() / 2 - (ply - pl:GetHeight() / 2)) < 1, "pet frame sits left of the player frame, clear of the cast bar")
+  check(math.abs(pfx + pf:GetWidth() / 2 - (plx - pl:GetWidth() / 2)) < 1
+    and math.abs(pfy - pf:GetHeight() / 2 - (ply - pl:GetHeight() / 2)) < 1, "pet frame sits flush left of the player frame, clear of the cast bar")
+  check(pf.compact, "narrow pet frame: name above the health text")
+  local pcf = ns.profile.frames.pet
+  local pw, ph = pcf.width, pcf.height
+  pcf.width, pcf.height = 150, 30
+  ns.Frames.Refresh("pet")
+  check(not pf.compact, "wide pet frame: one line again")
+  pcf.width, pcf.height = pw, ph
+  ns.Frames.Refresh("pet")
   -- hidden buttons skip work; UNIT_FLAGS only redraws on a state change
   local hb
   for _, b in ipairs(ns.Raid.buttons) do if not b._shown then hb = b break end end

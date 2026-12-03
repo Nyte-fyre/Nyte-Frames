@@ -86,8 +86,8 @@ DB.DEFAULTS = {
         onlyMine = false, hideLong = false, dispellableFirst = false, filter = {},
         bigBossDebuffs = true, onlyDispellable = false } }),
     focus = frameDefaults({ enabled = false, width = 150, height = 40, refPos = { x = 520, y = -201 } }),
-    pet = frameDefaults({ enabled = false, width = 120, height = 26, refPos = { x = -433, y = -218 }, -- left of the player frame
-      powerHeightPct = 15 }),
+    -- same height as the player frame and flush against its left side
+    pet = frameDefaults({ enabled = false, width = 81, height = 60, refPos = { x = -409, y = -201 } }),
     -- party/raid: Blizzard raid-frame scale (~95x45 per member in the reference)
     party = frameDefaults({ width = 95, height = 45, powerHeightPct = 10, spacing = 2,
       showPets = true,           -- hunter / warlock pets left of their owner

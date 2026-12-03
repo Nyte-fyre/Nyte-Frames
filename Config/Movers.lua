@@ -94,7 +94,7 @@ local function defaultPoint(key)
   -- left of the player frame (its cast bar and buffs are underneath),
   -- following it until the pet frame is dragged
   if key == "pet" and NF.Frames.byKey.player then
-    return { "BOTTOMRIGHT", NF.Frames.byKey.player, "BOTTOMLEFT", -4, 0 }
+    return { "BOTTOMRIGHT", NF.Frames.byKey.player, "BOTTOMLEFT", 0, 0 }
   end
   local x, y = Movers.DefaultCenter(key)
   return { "CENTER", UIParent, "CENTER", x, y }

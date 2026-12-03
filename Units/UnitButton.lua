@@ -320,11 +320,13 @@ function UB.Layout(b)
   b.roleText:ClearAllPoints()
   b.roleText:SetPoint("TOPRIGHT", b.health, "TOPRIGHT", -3, -2)
 
+  -- a narrow, tall pet frame stacks its text like the group frames
+  if b.key == "pet" then b.compact = w < 120 and h >= 36 end
   if b.compact then
     -- small group frames: name on top, value text under it
     b.nameText:ClearAllPoints()
     b.nameText:SetPoint("TOPLEFT", b.health, "TOPLEFT", 3, -3)
-    b.nameText:SetWidth(math.max(10, w - 20))
+    b.nameText:SetWidth(math.max(10, w - (b.key == "pet" and 8 or 20))) -- no role icon on the pet
     b.healthText:ClearAllPoints()
     b.healthText:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", -3, 3)
     b.healthText:SetWidth(math.max(10, w - 8))
