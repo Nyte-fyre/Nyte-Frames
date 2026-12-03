@@ -485,6 +485,23 @@ if NF_TEST_CORE == "migrate" then
   DB.STORE_STEPS[2](DB.db)
   DB.MovePositions(hp)
   check(hp.nyteMovers["frames:player"].x == -260, "migrate: position move runs once per profile")
+  -- the pet frame's old default (on the player's cast bar) goes to the new one
+  local function petProfile(x, y, version)
+    return { positionsVersion = version, frames = { pet = { refPos = { x = -271, y = -250 }, pos = { x = x, y = y } } },
+      nyteMovers = { ["frames:pet"] = { x = x, y = y }, ["frames:player"] = { x = -264, y = -197 } } }
+  end
+  local pp = petProfile(-264, -243, 1) -- a real 0.19 test-build profile
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"] == nil and pp.frames.pet.refPos.x == DB.DEFAULTS.frames.pet.refPos.x
+    and pp.frames.pet.pos.x == -264 and pp.nyteMovers["frames:player"].x == -264, "pet: the untouched old default moves, nothing else does")
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"] == nil, "pet: running it again doesn't bring the old spot back")
+  pp = petProfile(-264, -243, nil)
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"] == nil, "pet: same for a profile from before NyteCore")
+  pp = petProfile(-300, -400, 1)
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"].x == -300, "pet: a spot the player picked is kept")
   -- run it again: nothing changes
   local takenAt = bk.takenAt
   NyteFramesDB.profiles.Healer.frames.player.width = 240 -- a change after the move
@@ -1271,12 +1288,12 @@ check(pbtn._alphaFromBool and pbtn._alphaFromBool[2] == ns.profile.general.range
 check(tb.castBar ~= nil, "target cast bar exists")
 CASTING.target = { name = secret("Shadow Bolt"), notInt = secret(true) }
 tb.castBar._scripts.OnEvent(tb.castBar, "UNIT_SPELLCAST_START")
-check(tb.castBar._shown, "cast bar shows a secret cast")
+check(tb.castBar._shown and tb.castBar.backdrop._shown, "cast bar and its backdrop show a secret cast")
 check(tb.castBar._fill._colorFromBool, "not-interruptible color from the secret flag")
 tb.castBar._scripts.OnUpdate(tb.castBar, 0.2)
 CASTING.target = nil
 tb.castBar._scripts.OnEvent(tb.castBar, "UNIT_SPELLCAST_STOP")
-check(not tb.castBar._shown, "cast bar hides when the cast ends")
+check(not tb.castBar._shown and not tb.castBar.backdrop._shown, "cast bar and its backdrop hide when the cast ends")
 check(PlayerCastingBarFrame == nil or PlayerCastingBarFrame._parent == ns.Blizzard.hiddenParent, "Blizzard player cast bar hidden")
 
 -- M8: boss stack above the target column, target swap
@@ -1491,6 +1508,14 @@ do
   ns.profile.frames.focus.enabled = true
   ns.Frames.Spawn() ns.Blizzard.Apply() runTimers()
   check(ns.Frames.byKey.focus ~= nil and FocusFrame._parent == ns.Blizzard.hiddenParent, "focus on: Nyte focus frame, Blizzard's hidden")
+  ns.profile.frames.pet.enabled = true
+  ns.Frames.Spawn() runTimers()
+  local pf, pl = ns.Frames.byKey.pet, ns.Frames.byKey.player
+  NC:ResetMover("frames:pet")
+  local pfx, pfy = ctr(pf)
+  local plx, ply = ctr(pl)
+  check(math.abs(pfx + pf:GetWidth() / 2 - (plx - pl:GetWidth() / 2 - 4)) < 1
+    and math.abs(pfy - pf:GetHeight() / 2 - (ply - pl:GetHeight() / 2)) < 1, "pet frame sits left of the player frame, clear of the cast bar")
   -- hidden buttons skip work; UNIT_FLAGS only redraws on a state change
   local hb
   for _, b in ipairs(ns.Raid.buttons) do if not b._shown then hb = b break end end

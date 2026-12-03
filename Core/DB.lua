@@ -86,7 +86,7 @@ DB.DEFAULTS = {
         onlyMine = false, hideLong = false, dispellableFirst = false, filter = {},
         bigBossDebuffs = true, onlyDispellable = false } }),
     focus = frameDefaults({ enabled = false, width = 150, height = 40, refPos = { x = 520, y = -201 } }),
-    pet = frameDefaults({ enabled = false, width = 120, height = 26, refPos = { x = -271, y = -250 },
+    pet = frameDefaults({ enabled = false, width = 120, height = 26, refPos = { x = -433, y = -218 }, -- left of the player frame
       powerHeightPct = 15 }),
     -- party/raid: Blizzard raid-frame scale (~95x45 per member in the reference)
     party = frameDefaults({ width = 95, height = 45, powerHeightPct = 10, spacing = 2,
@@ -189,7 +189,7 @@ end
 -- numbers the storage format; each step runs once and is recorded, so
 -- running the migration again changes nothing.
 ---------------------------------------------------------------------------
-DB.STORE_VERSION = 2 -- 1 = NyteCore NewDB, 2 = positions in NyteCore movers (Nyte Frames 0.19)
+DB.STORE_VERSION = 3 -- 1 = NyteCore NewDB, 2 = positions in NyteCore movers, 3 = pet off the cast bar (0.19)
 
 -- The NyteCore db object (set in DB.Init).
 DB.db = nil
@@ -239,12 +239,37 @@ end
 -- offset from the frames they hang off; that offset stays the group's
 -- default spot, so they need nothing here. Stamped per profile, so profiles
 -- that arrive later (an import, an old copy) move over when they're used.
-DB.POSITIONS_VERSION = 1
+--
+-- Version 2: the pet frame's old default was on top of the player's cast bar.
+-- A pet frame still exactly there (nobody dragged it) goes to the new default.
+DB.POSITIONS_VERSION = 2
+local OLD_PET = { x = -271, y = -250 }
+
+-- Is pos the old pet default, at whatever UI scale it was saved?
+local function isOldPetSpot(pos)
+  if type(pos) ~= "table" or type(pos.x) ~= "number" or type(pos.y) ~= "number" then return false end
+  local s = pos.x / OLD_PET.x
+  return s > 0.5 and s < 1.6 and math.abs(pos.y - OLD_PET.y * s) <= 1
+end
+
+local function movePetDefault(p, frames)
+  local pet = type(frames.pet) == "table" and frames.pet
+  local ref = pet and pet.refPos
+  if type(ref) == "table" and ref.x == OLD_PET.x and ref.y == OLD_PET.y then
+    pet.refPos = deepCopy(DB.DEFAULTS.frames.pet.refPos)
+  end
+  if type(p.nyteMovers) == "table" and isOldPetSpot(p.nyteMovers["frames:pet"]) then
+    p.nyteMovers["frames:pet"] = nil
+  end
+end
+
 local SINGLE_KEYS = { "player", "target", "targettarget", "targettargettarget", "focus", "pet" }
 function DB.MovePositions(p)
-  if type(p) ~= "table" or (tonumber(p.positionsVersion) or 0) >= DB.POSITIONS_VERSION then return false end
+  local from = type(p) == "table" and tonumber(p.positionsVersion) or 0
+  if type(p) ~= "table" or from >= DB.POSITIONS_VERSION then return false end
   local frames = type(p.frames) == "table" and p.frames or {}
-  for _, key in ipairs(SINGLE_KEYS) do
+  -- only once: later, a missing entry means the player reset that frame
+  for _, key in ipairs(from < 1 and SINGLE_KEYS or {}) do
     local pos = type(frames[key]) == "table" and frames[key].pos
     if type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number"
         and pos.x == pos.x and pos.y == pos.y -- not NaN
@@ -256,6 +281,7 @@ function DB.MovePositions(p)
       end
     end
   end
+  movePetDefault(p, frames)
   p.positionsVersion = DB.POSITIONS_VERSION
   return true
 end
@@ -267,6 +293,9 @@ DB.STORE_STEPS = {
     -- account and this character are on the NyteCore store
   end,
   [2] = function(db)
+    for _, p in pairs(NyteFramesDB.profiles) do DB.MovePositions(p) end
+  end,
+  [3] = function(db)
     for _, p in pairs(NyteFramesDB.profiles) do DB.MovePositions(p) end
   end,
 }

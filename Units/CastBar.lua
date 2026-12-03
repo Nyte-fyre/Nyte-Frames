@@ -83,25 +83,31 @@ function CB.UpdateLatency(bar, startMS, endMS, channel)
   bar.latencyWidth = zw
 end
 
+-- The backdrop is the bar's sibling, so it has to be hidden with it.
+local function setShown(bar, on)
+  bar:SetShown(on)
+  bar.backdrop:SetShown(on)
+end
+
 function CB.Start(bar)
   local u = bar.unit
   local channel = false
   local okC, name, _, texture, startMS, endMS, _, _, notInt = pcall(UnitCastingInfo, u)
   if not (okC and present(name)) then
     local okH, cname, _, ctex, cstart, cend, _, cnotInt = pcall(UnitChannelInfo, u)
-    if not (okH and present(cname)) then bar:Hide() return end
+    if not (okH and present(cname)) then setShown(bar, false) return end
     name, texture, notInt, channel = cname, ctex, cnotInt, true
     startMS, endMS = cstart, cend
   end
   local duration = channel and Try(UnitChannelDuration, u) or Try(UnitCastingDuration, u)
-  if not runTimer(bar, duration, channel) then bar:Hide() return end
+  if not runTimer(bar, duration, channel) then setShown(bar, false) return end
   bar.duration = duration
   if not pcall(bar.text.SetText, bar.text, name) then bar.text:SetText("") end
   if not pcall(bar.icon.SetTexture, bar.icon, texture) then bar.icon:SetTexture(nil) end
   color(bar, notInt, channel and CB.COLOR_CHANNEL or CB.COLOR_CAST)
   CB.UpdateLatency(bar, startMS, endMS, channel)
   bar.elapsed = 1
-  bar:Show()
+  setShown(bar, true)
 end
 
 local function onUpdate(bar, e)
@@ -156,7 +162,7 @@ function CB.Create(b)
   bar.time = bar:CreateFontString(nil, "OVERLAY")
   bar.time:SetPoint("RIGHT", -3, 0)
   for _, fs in ipairs({ bar.text, bar.time }) do NF.Media.Shadow(fs) end
-  bar:Hide()
+  setShown(bar, false)
   bar:SetScript("OnUpdate", onUpdate) -- runs only while a cast is showing
   bar:SetScript("OnEvent", function(self, event)
     local perf = NF.Perf.on
@@ -204,7 +210,7 @@ function CB.Apply()
     if b and cfg.castBar then
       if not b.castBar then CB.Create(b) else CB.Layout(b) end
     elseif b and b.castBar then
-      b.castBar:Hide()
+      setShown(b.castBar, false)
       b.castBar:UnregisterAllEvents()
       b.castBar = nil
       b.castBarSpace = 0

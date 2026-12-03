@@ -21,6 +21,8 @@
 - Old `NYTEFRAMES1:` strings still import (from `/nf import` and from the Profiles tab); their frame positions are moved over like your own
 - Strings now include frame positions from the shared movers
 - The old Nyte Frames profiles / import window is gone; everything it did is in the Nyte UI Profiles tab or the commands above
+- Pet frame: its default spot is now left of the player frame instead of on top of the player's cast bar, and it follows the player frame until you drag it. A pet frame you moved yourself stays where it is
+- Fixed: an empty dark box stayed under the player, target and boss frames when nothing was being cast
 - The API probe is now off by default (it read hidden combat values to classify them, which filled the taint log). `/nf probe on` starts it again and stays on until `/nf probe off`; recorded data is kept
 - With NyteCore 0.8.0 or newer (older NyteCore keeps the behaviour above):
   - Every mover has a resize grip and W / H boxes. They change the same width and height as the Frames tab (for party, raid and boss: the size of one frame in the block), and the label on the mover shows the size
