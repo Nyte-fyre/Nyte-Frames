@@ -189,7 +189,9 @@ end
 -- numbers the storage format; each step runs once and is recorded, so
 -- running the migration again changes nothing.
 ---------------------------------------------------------------------------
-DB.STORE_VERSION = 3 -- 1 = NyteCore NewDB, 2 = positions in NyteCore movers, 3 = pet off the cast bar (0.19)
+-- 1 = NyteCore NewDB, 2 = positions in NyteCore movers, 3 = pet off the cast
+-- bar, 4 = pet lines up with and follows the player frame (all 0.19)
+DB.STORE_VERSION = 4
 
 -- The NyteCore db object (set in DB.Init).
 DB.db = nil
@@ -242,7 +244,11 @@ end
 --
 -- Version 2: the pet frame's old default was on top of the player's cast bar.
 -- A pet frame still exactly there (nobody dragged it) goes to the new default.
-DB.POSITIONS_VERSION = 2
+--
+-- Version 3: a pet frame placed right against the player frame's left side
+-- drops its fixed spot, so it follows the player frame (it doesn't visibly
+-- move), and a pet power bar on the old default height gets the normal one.
+DB.POSITIONS_VERSION = 3
 local OLD_PET = { x = -271, y = -250 }
 
 -- Is pos the old pet default, at whatever UI scale it was saved?
@@ -259,6 +265,26 @@ local function movePetDefault(p, frames)
     pet.refPos = deepCopy(DB.DEFAULTS.frames.pet.refPos)
   end
   if type(p.nyteMovers) == "table" and isOldPetSpot(p.nyteMovers["frames:pet"]) then
+    p.nyteMovers["frames:pet"] = nil
+  end
+end
+
+local function centerOf(p, key)
+  local m = type(p.nyteMovers) == "table" and p.nyteMovers["frames:" .. key]
+  local c = type(p.frames) == "table" and p.frames[key]
+  if type(m) ~= "table" or type(c) ~= "table" or (m.point ~= nil and m.point ~= "CENTER") then return nil end
+  local x, y, w, h = m.x, m.y, c.width, c.height
+  if type(x) ~= "number" or type(y) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then return nil end
+  return x, y, w, h
+end
+
+local function dockPet(p, frames)
+  local pet = type(frames.pet) == "table" and frames.pet
+  if pet and pet.powerHeightPct == 15 then pet.powerHeightPct = DB.DEFAULTS.frames.pet.powerHeightPct end
+  local x, y, w, h = centerOf(p, "pet")
+  local px, py, pw, ph = centerOf(p, "player")
+  if x and px and math.abs((x + w / 2) - (px - pw / 2)) <= 5
+      and math.abs((y - h / 2) - (py - ph / 2)) <= 5 then
     p.nyteMovers["frames:pet"] = nil
   end
 end
@@ -282,6 +308,7 @@ function DB.MovePositions(p)
     end
   end
   movePetDefault(p, frames)
+  dockPet(p, frames)
   p.positionsVersion = DB.POSITIONS_VERSION
   return true
 end
@@ -296,6 +323,9 @@ DB.STORE_STEPS = {
     for _, p in pairs(NyteFramesDB.profiles) do DB.MovePositions(p) end
   end,
   [3] = function(db)
+    for _, p in pairs(NyteFramesDB.profiles) do DB.MovePositions(p) end
+  end,
+  [4] = function(db)
     for _, p in pairs(NyteFramesDB.profiles) do DB.MovePositions(p) end
   end,
 }

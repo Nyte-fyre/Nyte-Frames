@@ -502,6 +502,23 @@ if NF_TEST_CORE == "migrate" then
   pp = petProfile(-300, -400, 1)
   DB.MovePositions(pp)
   check(pp.nyteMovers["frames:pet"].x == -300, "pet: a spot the player picked is kept")
+  -- a pet frame placed against the player frame follows it from now on
+  local function docked(petX, pct, version)
+    return { positionsVersion = version,
+      frames = { pet = { width = 79, height = 58, powerHeightPct = pct }, player = { width = 190, height = 58 } },
+      nyteMovers = { ["frames:pet"] = { x = petX, y = -198 }, ["frames:player"] = { x = -238, y = -198 } } }
+  end
+  pp = docked(-372, 15, 2)
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"] == nil and pp.nyteMovers["frames:player"].x == -238 and pp.frames.pet.width == 79,
+    "pet: against the player frame, it follows; sizes and the player spot kept")
+  check(pp.frames.pet.powerHeightPct == 20, "pet: power bar lines up with the player's")
+  pp.nyteMovers["frames:pet"], pp.frames.pet.powerHeightPct = { x = -372, y = -198 }, 15 -- set again by hand later
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"] and pp.frames.pet.powerHeightPct == 15, "pet: the baselines are applied once, later choices stay")
+  pp = docked(-420, 30, 2)
+  DB.MovePositions(pp)
+  check(pp.nyteMovers["frames:pet"].x == -420 and pp.frames.pet.powerHeightPct == 30, "pet: placed elsewhere or a custom power bar is kept")
   -- run it again: nothing changes
   local takenAt = bk.takenAt
   NyteFramesDB.profiles.Healer.frames.player.width = 240 -- a change after the move
