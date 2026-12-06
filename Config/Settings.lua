@@ -193,6 +193,8 @@ local function build(parent)
   end
   extra("castLatency", L["Latency on cast bar"], function() return cfg().castLatency end,
     function(v) cfg().castLatency = v end)
+  extra("castTicks", L["Channel ticks on cast bar"], function() return cfg().castTicks end,
+    function(v) cfg().castTicks = v end)
   extra("manaTick", L["Mana / energy tick spark"], function() return cfg().manaTicks.ticks end, tickSet("ticks"))
   extra("fiveRule", L["5-second rule spark"], function() return cfg().manaTicks.fiveSecond end, tickSet("fiveSecond"))
   extra("manaCost", L["Spell cost on mana bar"], function() return cfg().manaTicks.cost end, tickSet("cost"))
@@ -264,7 +266,7 @@ end
 local LEFT_COL = { "width", "height", "power", "frameText", "nameColor", "powerText", "level", "levelPlate",
   "partyPets", "petWidth", "columns" }
 local RIGHT_COL = { "castBar", "buffs", "debuffs", "healPred", "absorbs", "threat", "range", "roleIcon",
-  "statusIcon", "castLatency", "manaTick", "fiveRule", "manaCost", "gap", "auraSize", "auraMax" }
+  "statusIcon", "castLatency", "castTicks", "manaTick", "fiveRule", "manaCost", "gap", "auraSize", "auraMax" }
 local HL_ITEMS = { "hlOn", "hlMode", "hlColor", "hlPulse", "hlBorder", "hlBig", "hlOnlyDispel" }
 local HEIGHT = { check = 20, dropdown = 22, slider = 32 }
 local STEP = { check = 22, dropdown = 28, slider = 40 }
@@ -353,7 +355,7 @@ function Settings.Apply()
   widgets.auraSize:SetShown(auras)
   widgets.auraMax:SetShown(auras)
   widgets.statusIcon:SetShown(current ~= "boss")
-  for _, n in ipairs({ "castLatency", "manaTick", "fiveRule", "manaCost" }) do widgets[n]:SetShown(current == "player") end
+  for _, n in ipairs({ "castLatency", "castTicks", "manaTick", "fiveRule", "manaCost" }) do widgets[n]:SetShown(current == "player") end
 
   -- debuff highlight: only where auras show; frame coloring only on group frames
   local pageLabel = current

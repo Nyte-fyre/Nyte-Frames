@@ -81,7 +81,7 @@ function FrameMethods.SetPoint(self, p, rel, rp, x, y)
   self._anchors = self._anchors or {}
   if type(rel) == "number" then x, y, rel, rp = rel, rp, nil, nil end
   if type(rel) == "string" then rel = _G[rel] end
-  if type(rel) == "table" then self._anchors[p] = { rel = rel, rp = rp } end
+  if type(rel) == "table" then self._anchors[p] = { rel = rel, rp = rp, x = x or 0, y = y or 0 } end
   if p == "CENTER" then self._point = { x = x or 0, y = y or 0 } end
   -- the last point set decides where the frame is (enough for these tests)
   self._anchor = { p = p, rel = rel or UIParent, rp = rp or p, x = x or 0, y = y or 0 }
@@ -263,7 +263,9 @@ function UnitGetTotalAbsorbs() return secret(0) end
 CASTING = {}
 function UnitCastingInfo(u) local c = CASTING[u] if c then return c.name, "", 136243, c.startMS or 0, c.endMS or 0, false, 1, c.notInt end end
 function UnitCastingDuration(u) if CASTING[u] then return { GetRemainingDuration = function() return secret(1.2) end } end end
-function UnitChannelInfo() return nil end
+CHANNEL = {}
+function UnitChannelInfo(u) local c = CHANNEL[u] if c then return c.name, "", 136243, c.startMS, c.endMS, false, false, c.id end end
+function UnitChannelDuration(u) if CHANNEL[u] then return { GetRemainingDuration = function() return 1 end } end end
 function GetRaidTargetIndex() return nil end
 function UnitIsGroupLeader() return false end
 function AbbreviateNumbers(v) return v end
@@ -1176,6 +1178,47 @@ do
   ns.CastBar.Start(pcb)
   local tcb = ns.Frames.byKey.target.castBar
   check(tcb and tcb.latency == nil, "only the player's cast bar gets one")
+  -- channel ticks: Arcane Missiles (rank 3+: 5 s, a missile every second)
+  local function shownTicks()
+    local xs = {}
+    for _, m in ipairs(pcb.ticks) do if m._shown then xs[#xs + 1] = m._anchors.TOP.x end end
+    return xs
+  end
+  CHANNEL.player = { name = "Arcane Missiles", startMS = 20000, endMS = 25000, id = 8417 }
+  ns.CastBar.Start(pcb)
+  local xs = shownTicks()
+  check(#xs == 4 and math.abs(xs[1] + pcb.barWidth * 0.2) < 0.01 and math.abs(xs[4] + pcb.barWidth * 0.8) < 0.01,
+    "5 missiles: 4 marks, every fifth of the bar from the right: " .. #xs)
+  -- pushed back 1.5 s: the channel now ends at 23.5 s, so the 4th and 5th missiles are lost
+  CHANNEL.player.endMS = 23500
+  ns.CastBar.Start(pcb)
+  xs = shownTicks()
+  check(#xs == 3 and math.abs(xs[1] + pcb.barWidth * 1000 / 3500) < 0.01, "pushback: fewer marks, spread over the shorter bar: " .. #xs)
+  CHANNEL.player = { name = "Drain Soul", startMS = 0, endMS = 15000, id = 11675 }
+  ns.CastBar.Start(pcb)
+  check(#shownTicks() == 4, "Drain Soul: a tick every 3 s (by name, any rank)")
+  CHANNEL.player = { name = "Mind Flay", startMS = 0, endMS = 3000, id = 15407 }
+  ns.CastBar.Start(pcb)
+  check(#shownTicks() == 2, "Mind Flay: found by spell ID")
+  ns.profile.frames.player.castTicks = false
+  ns.CastBar.Start(pcb)
+  check(#shownTicks() == 0, "channel ticks can be turned off")
+  ns.profile.frames.player.castTicks = true
+  CHANNEL.player = { name = "Mind Control", startMS = 0, endMS = 3000, id = 605 }
+  ns.CastBar.Start(pcb)
+  check(#shownTicks() == 0, "a channel without ticks: no marks")
+  CHANNEL.player = { name = secret("x"), startMS = secret(1), endMS = secret(2), id = secret(5143) }
+  ns.CastBar.Start(pcb)
+  check(#shownTicks() == 0, "secret channel info: no marks, no error")
+  CHANNEL.player = { name = "Arcane Missiles", startMS = 20000, endMS = 25000, id = 8417 }
+  ns.CastBar.Start(pcb)
+  CHANNEL.player = nil
+  CASTING.player = { name = "Frostbolt", startMS = 0, endMS = 2500 }
+  ns.CastBar.Start(pcb)
+  check(#shownTicks() == 0, "a normal cast after a channel: marks gone")
+  CASTING.player = nil
+  ns.CastBar.Start(pcb)
+  check(tcb.ticks == nil, "only the player's cast bar gets channel ticks")
 end
 -- border thickness + name colors
 do

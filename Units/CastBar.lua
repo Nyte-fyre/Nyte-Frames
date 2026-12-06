@@ -83,6 +83,96 @@ function CB.UpdateLatency(bar, startMS, endMS, channel)
   bar.latencyWidth = zw
 end
 
+-- Channel ticks (player only): a mark on the bar wherever a tick of your
+-- channel lands. Ticks keep their schedule from the start of the channel,
+-- so when damage pushes the channel back (its end moves closer) the bar
+-- covers less time: the marks spread out and the ticks you lost drop off.
+-- One rank-1 spell ID per spell, for its name in the client's language;
+-- the interval in seconds works for every rank (ranks change the length).
+CB.CHANNEL_TICKS = {
+  [5143] = 1,   -- Arcane Missiles
+  [10] = 1,     -- Blizzard
+  [12051] = 2,  -- Evocation
+  [689] = 1,    -- Drain Life
+  [5138] = 1,   -- Drain Mana
+  [1120] = 3,   -- Drain Soul
+  [755] = 1,    -- Health Funnel
+  [1949] = 1,   -- Hellfire
+  [5740] = 2,   -- Rain of Fire
+  [15407] = 1,  -- Mind Flay
+  [740] = 2,    -- Tranquility
+  [16914] = 1,  -- Hurricane
+  [1510] = 1,   -- Volley
+}
+CB.CHANNEL_TICKS_EN = { -- if the client can't name a spell from its ID
+  ["Arcane Missiles"] = 1, ["Blizzard"] = 1, ["Evocation"] = 2, ["Drain Life"] = 1,
+  ["Drain Mana"] = 1, ["Drain Soul"] = 3, ["Health Funnel"] = 1, ["Hellfire"] = 1,
+  ["Rain of Fire"] = 2, ["Mind Flay"] = 1, ["Tranquility"] = 2, ["Hurricane"] = 1, ["Volley"] = 1,
+}
+
+local function spellName(id)
+  if type(id) ~= "number" then return nil end
+  if C_Spell and C_Spell.GetSpellName then
+    local ok, n = pcall(C_Spell.GetSpellName, id)
+    if ok and type(n) == "string" then return n end
+  end
+  if GetSpellInfo then
+    local ok, n = pcall(GetSpellInfo, id)
+    if ok and type(n) == "string" then return n end
+  end
+  return nil
+end
+
+-- Seconds between ticks of this channel, or nil.
+function CB.TickInterval(name, spellID)
+  if CB.CHANNEL_TICKS[spellID] then return CB.CHANNEL_TICKS[spellID] end
+  if type(name) ~= "string" then return nil end
+  if not CB.tickNames then
+    CB.tickNames = {}
+    for id, sec in pairs(CB.CHANNEL_TICKS) do
+      local n = spellName(id)
+      if n then CB.tickNames[n] = sec end
+    end
+    if next(CB.tickNames) == nil then CB.tickNames = nil end -- spell data not ready yet, try again later
+  end
+  return (CB.tickNames and CB.tickNames[name]) or CB.CHANNEL_TICKS_EN[name]
+end
+
+function CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel)
+  local marks = bar.ticks
+  if not marks then return end
+  bar.tickCount = 0
+  local function done()
+    for i = bar.tickCount + 1, #marks do marks[i]:Hide() end
+  end
+  if not channel or bar.unit ~= "player" or not NF.profile.frames.player.castTicks then return done() end
+  name, spellID, startMS, endMS = Plain(name), Plain(spellID), Plain(startMS), Plain(endMS)
+  if type(startMS) ~= "number" or type(endMS) ~= "number" or endMS <= startMS then return done() end
+  local every = CB.TickInterval(name, spellID)
+  if not every then return done() end
+  local span, step, w = endMS - startMS, every * 1000, bar.barWidth or 0
+  -- a channel drains right to left: its start is the right edge
+  local t = step
+  while t < span - 50 and bar.tickCount < 30 do -- the last tick is the bar's left edge
+    local i = bar.tickCount + 1
+    local m = marks[i]
+    if not m then
+      m = bar.tickLayer:CreateTexture(nil, "OVERLAY")
+      m:SetTexture(NF.Media.Flat())
+      m:SetVertexColor(1, 1, 1, 0.85)
+      marks[i] = m
+    end
+    m:ClearAllPoints()
+    m:SetPoint("TOP", bar.tickLayer, "TOPRIGHT", -w * t / span, 0)
+    m:SetPoint("BOTTOM", bar.tickLayer, "BOTTOMRIGHT", -w * t / span, 0)
+    m:SetWidth(1)
+    m:Show()
+    bar.tickCount = i
+    t = t + step
+  end
+  done()
+end
+
 -- The backdrop is the bar's sibling, so it has to be hidden with it.
 local function setShown(bar, on)
   bar:SetShown(on)
@@ -91,12 +181,12 @@ end
 
 function CB.Start(bar)
   local u = bar.unit
-  local channel = false
+  local channel, spellID = false, nil
   local okC, name, _, texture, startMS, endMS, _, _, notInt = pcall(UnitCastingInfo, u)
   if not (okC and present(name)) then
-    local okH, cname, _, ctex, cstart, cend, _, cnotInt = pcall(UnitChannelInfo, u)
+    local okH, cname, _, ctex, cstart, cend, _, cnotInt, cid = pcall(UnitChannelInfo, u)
     if not (okH and present(cname)) then setShown(bar, false) return end
-    name, texture, notInt, channel = cname, ctex, cnotInt, true
+    name, texture, notInt, channel, spellID = cname, ctex, cnotInt, true, cid
     startMS, endMS = cstart, cend
   end
   local duration = channel and Try(UnitChannelDuration, u) or Try(UnitCastingDuration, u)
@@ -106,6 +196,7 @@ function CB.Start(bar)
   if not pcall(bar.icon.SetTexture, bar.icon, texture) then bar.icon:SetTexture(nil) end
   color(bar, notInt, channel and CB.COLOR_CHANNEL or CB.COLOR_CAST)
   CB.UpdateLatency(bar, startMS, endMS, channel)
+  CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel)
   bar.elapsed = 1
   setShown(bar, true)
 end
@@ -158,6 +249,10 @@ function CB.Create(b)
     bar.latency:SetTexture(NF.Media.Flat())
     bar.latency:SetVertexColor(NF.Media.Color("danger", 0.55))
     bar.latency:Hide()
+    -- channel tick marks, over the fill
+    bar.tickLayer = CreateFrame("Frame", nil, bar)
+    bar.tickLayer:SetAllPoints(bar)
+    bar.ticks = {}
   end
   bar.time = bar:CreateFontString(nil, "OVERLAY")
   bar.time:SetPoint("RIGHT", -3, 0)

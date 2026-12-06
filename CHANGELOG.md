@@ -23,6 +23,7 @@
 - The old Nyte Frames profiles / import window is gone; everything it did is in the Nyte UI Profiles tab or the commands above
 - Pet frame: in new or reset profiles it's now as tall as the player frame, narrower, and flush against its left side instead of on top of the player's cast bar (a size you already have saved is kept). A narrow pet frame shows the name above the health text. It follows the player frame until you drag it. A pet frame you moved elsewhere stays where it is; one placed right against the player frame now follows it too
 - Pet frame: its power bar is now the same height as the player's (20%) unless you picked another height
+- Player cast bar: channels (Arcane Missiles, Blizzard, Evocation, Drain Life / Soul / Mana, Health Funnel, Hellfire, Rain of Fire, Mind Flay, Tranquility, Hurricane, Volley) show a mark where each tick lands. When damage pushes the channel back, the marks spread out and the lost ticks drop off. Option: "Channel ticks on cast bar" on the Player page
 - Fixed: an empty dark box stayed under the player, target and boss frames when nothing was being cast
 - The API probe is now off by default (it read hidden combat values to classify them, which filled the taint log). `/nf probe on` starts it again and stays on until `/nf probe off`; recorded data is kept
 - With NyteCore 0.8.0 or newer (older NyteCore keeps the behaviour above):

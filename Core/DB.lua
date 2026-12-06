@@ -42,6 +42,7 @@ local function frameDefaults(t)
     },
     castBar = false,
     castLatency = true,        -- player cast bar: red latency zone at the end
+    castTicks = true,          -- player cast bar: a mark where each channel tick lands
     overlays = { healPrediction = true, healMineOnly = false, absorbs = true,
                  threat = true, dispelHighlight = true, dispelMode = "mine", dispelColor = "debuff",
                  dispelPulse = false, dispelBorder = false, rangeFade = false },
