@@ -92,6 +92,7 @@ DB.DEFAULTS = {
     -- party/raid: Blizzard raid-frame scale (~95x45 per member in the reference)
     party = frameDefaults({ width = 95, height = 45, powerHeightPct = 10, spacing = 2,
       showPets = true,           -- hunter / warlock pets left of their owner
+      sortMode = "role",         -- role / group / class (Layout/Sorting.lua)
       petWidthPct = 50,          -- pet frame width as % of the party frame
       -- shift of the whole group from its spot above the player frame; the
       -- reference screenshot has the group frames ~20px above the player frame
@@ -106,6 +107,7 @@ DB.DEFAULTS = {
     raid = frameDefaults({ width = 95, height = 45, powerHeightPct = 10, spacing = 2,
       offset = { x = 0, y = 18 },
       maxColumnsPerRow = 8,
+      sortMode = "role",         -- role / roleAll / group / class (Layout/Sorting.lua)
       overlays = { healPrediction = true, healMineOnly = false, absorbs = true, threat = true,
                    dispelHighlight = true, dispelMode = "mine", dispelColor = "debuff",
                  dispelPulse = false, dispelBorder = false, rangeFade = true },

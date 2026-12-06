@@ -136,6 +136,68 @@ test("place: column 1 right-most, bottom aligned, wraps to a second band", funct
   eq(w.band, 2) ; eq(w.colFromRight, 0) ; eq(w.rowFromBottom, 3 + 5)
 end)
 
+local function names(col)
+  local t = {}
+  for i, m in ipairs(col) do t[i] = m.name end
+  return table.concat(t, ",")
+end
+
+test("mode roleAll: my group sorted in with everyone, player left out", function()
+  local cols = Sorting.RaidColumns(workedRaid(), nil, 5, "roleAll")
+  eq(#cols, 4, "18 others in columns of 5")
+  eq(roles(cols[1]), "TTTTH")
+  eq(roles(cols[2]), "HHHHD")
+  for _, c in ipairs(cols) do for _, m in ipairs(c) do eq(m.isPlayer, nil, "player excluded") end end
+end)
+
+test("mode group: one column per group in roster order", function()
+  local r = workedRaid()
+  for i, m in ipairs(r) do m.index = i end
+  local cols = Sorting.RaidColumns(r, nil, 5, "group")
+  eq(#cols, 4, "groups 1-4")
+  eq(names(cols[1]), "Mage1,Tank1,Rogue1,Priest1", "group 1 without the player, roster order")
+  eq(names(cols[2]), "Wt,Ph,Pah,Md,Spd", "group 2")
+  eq(names(cols[3]), "Dt,Sh,Wd,Hd,Ed", "group 3")
+end)
+
+test("mode group: empty groups are skipped", function()
+  local r = { M("DAMAGER", "MAGE", "a", 1, true), M("DAMAGER", "MAGE", "b", 3), M("TANK", "WARRIOR", "c", 6) }
+  local cols = Sorting.RaidColumns(r, nil, 5, "group")
+  eq(#cols, 2) ; eq(names(cols[1]), "b") ; eq(names(cols[2]), "c")
+end)
+
+test("mode class: each class starts its own column, Blizzard class order", function()
+  local cols = Sorting.RaidColumns(workedRaid(), nil, 5, "class")
+  eq(cols[1][1].class, "WARRIOR") ; eq(#cols[1], 2)
+  eq(cols[2][1].class, "PALADIN")
+  eq(roles(cols[2]), "TH", "paladins: tank before healer (the player is left out)")
+  for _, c in ipairs(cols) do
+    for _, m in ipairs(c) do eq(m.class, c[1].class, "one class per column") end
+  end
+  local seen = {}
+  for _, c in ipairs(cols) do seen[c[1].class] = (seen[c[1].class] or 0) + 1 end
+  eq(seen.MAGE, 1, "both mages in one column")
+end)
+
+test("mode class: more than 5 of a class wraps into a second column", function()
+  local r = { M("HEALER", "PALADIN", "Me", 1, true) }
+  for i = 1, 7 do r[#r + 1] = M("DAMAGER", "MAGE", "m" .. i, 2) end
+  r[#r + 1] = M("DAMAGER", "ROGUE", "r", 2)
+  local cols = Sorting.RaidColumns(r, nil, 5, "class")
+  eq(#cols, 3) ; eq(cols[1][1].class, "ROGUE", "rogues before mages") ; eq(#cols[2], 5) ; eq(#cols[3], 2)
+end)
+
+test("unknown mode falls back to roles; party modes", function()
+  eq(roles(Sorting.RaidColumns(workedRaid(), nil, 5, "bogus")[1]), "THDD")
+  local p = { M("DAMAGER", "ROGUE", "z", nil), M("HEALER", "PRIEST", "y", nil), M("TANK", "WARRIOR", "x", nil),
+    M("HEALER", "PALADIN", "Me", nil, true) }
+  for i, m in ipairs(p) do m.index = i end
+  eq(names(Sorting.PartyColumns(p)[1]), "x,y,z", "role")
+  eq(names(Sorting.PartyColumns(p, "group")[1]), "z,y,x", "party1 to party3")
+  eq(names(Sorting.PartyColumns(p, "class")[1]), "x,y,z", "warrior, priest, rogue")
+  eq(#Sorting.RaidColumns({ M("HEALER", "PALADIN", "Me", 1, true) }, nil, 5, "class"), 1, "alone: one empty column")
+end)
+
 print(string.format("sorting_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
   if os and os.exit then os.exit(1) end

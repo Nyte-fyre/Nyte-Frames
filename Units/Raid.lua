@@ -53,7 +53,7 @@ function Raid.Members()
       if isPlayer then mySub = subgroup end
       local okC, _, class = pcall(UnitClass, u)
       list[#list + 1] = {
-        key = u, unit = u, subgroup = subgroup, isPlayer = isPlayer,
+        key = u, unit = u, subgroup = subgroup, isPlayer = isPlayer, index = i,
         role = (not isPlayer) and NF.Roles.Get(u) or nil,
         class = (okC and Plain(class)) or (ok and Plain(fileName)) or "",
         name = NF.Roles.NameOf(u) or (ok and Plain(name)) or u,
@@ -86,7 +86,7 @@ function Raid.Apply()
     if Raid.Active() then
       NF.Roles.ScanRoster()
       local members, mySub = Raid.Members()
-      local columns = NF.Sorting.RaidColumns(members, mySub, Raid.COLUMN)
+      local columns = NF.Sorting.RaidColumns(members, mySub, Raid.COLUMN, cfg().sortMode)
       placed = NF.Sorting.Place(columns, cfg().maxColumnsPerRow or 8, Raid.COLUMN)
     end
     for i, b in ipairs(Raid.buttons) do

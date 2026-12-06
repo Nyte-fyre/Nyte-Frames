@@ -2,8 +2,16 @@
 -- PURE LUA. No WoW API calls, so tests/sorting_spec.lua can run it offline.
 --
 -- A member is a table: { key = <unique id>, name = "Name", class = "PRIEST",
---   role = "TANK" | "HEALER" | "DAMAGER" | nil, subgroup = 1..8, isPlayer = bool }
+--   role = "TANK" | "HEALER" | "DAMAGER" | nil, subgroup = 1..8, isPlayer = bool,
+--   index = roster position (raidN / partyN number) }
 -- Unknown roles sort as DPS.
+--
+-- Sort modes (party.sortMode / raid.sortMode):
+--   "role"    my group in the first column, everyone else tank / healer / DPS
+--   "roleAll" everyone (my group too) tank / healer / DPS
+--   "group"   Blizzard's way: one column per group, 1 to 8, in roster order
+--   "class"   one or more columns per class, each class starting a new column
+-- In a party, "role" and "roleAll" are the same; "group" is party1 to party4.
 
 local _, NF = ...
 NF = NF or {}
@@ -13,6 +21,13 @@ NF.Sorting = Sorting
 
 Sorting.COLUMN_SIZE = 5
 Sorting.ROLE_ORDER = { TANK = 1, HEALER = 2, DAMAGER = 3 }
+Sorting.MODES = { role = true, roleAll = true, group = true, class = true }
+-- Blizzard's class order (CLASS_SORT_ORDER); classes not listed go last
+Sorting.CLASS_ORDER = {}
+for i, c in ipairs({ "WARRIOR", "DEATHKNIGHT", "PALADIN", "MONK", "PRIEST", "SHAMAN", "DRUID",
+    "ROGUE", "MAGE", "WARLOCK", "HUNTER", "DEMONHUNTER", "EVOKER" }) do
+  Sorting.CLASS_ORDER[c] = i
+end
 
 local function roleRank(role)
   return Sorting.ROLE_ORDER[role] or 3
@@ -29,28 +44,94 @@ function Sorting.Compare(a, b)
   return tostring(a.key or "") < tostring(b.key or "")
 end
 
-local function sorted(list)
+local function classRank(c) return Sorting.CLASS_ORDER[c or ""] or 99 end
+
+-- Class (Blizzard's order), then role, then name.
+function Sorting.CompareClass(a, b)
+  local ca, cb = classRank(a.class), classRank(b.class)
+  if ca ~= cb then return ca < cb end
+  if (a.class or "") ~= (b.class or "") then return (a.class or "") < (b.class or "") end
+  return Sorting.Compare(a, b)
+end
+
+-- Roster order (raidN / partyN), then key.
+function Sorting.CompareIndex(a, b)
+  local ia, ib = tonumber(a.index) or 99, tonumber(b.index) or 99
+  if ia ~= ib then return ia < ib end
+  return tostring(a.key or "") < tostring(b.key or "")
+end
+
+local function sorted(list, cmp)
   local out = {}
   for i = 1, #list do out[i] = list[i] end
-  table.sort(out, Sorting.Compare)
+  table.sort(out, cmp or Sorting.Compare)
   return out
 end
 
+local function mode(m) return Sorting.MODES[m] and m or "role" end
+
 -- Party (not in a raid): one column, player excluded.
-function Sorting.PartyColumns(members)
+function Sorting.PartyColumns(members, sortMode)
   local others = {}
   for _, m in ipairs(members) do
     if not m.isPlayer then others[#others + 1] = m end
   end
-  return { sorted(others) }
+  sortMode = mode(sortMode)
+  local cmp = (sortMode == "group" and Sorting.CompareIndex) or (sortMode == "class" and Sorting.CompareClass) or nil
+  return { sorted(others, cmp) }
+end
+
+-- Appends list to columns in chunks of columnSize.
+local function chunk(columns, list, columnSize)
+  local col
+  for i, m in ipairs(list) do
+    if (i - 1) % columnSize == 0 then
+      col = {}
+      columns[#columns + 1] = col
+    end
+    col[#col + 1] = m
+  end
 end
 
 -- Raid: column 1 = the player's own group (player excluded); everyone else is
 -- one list sorted tank/healer/DPS and chunked into columns of COLUMN_SIZE.
 -- Returned in order right-most first: columns[1] sits above the player frame,
 -- columns[2] to its left, and so on.
-function Sorting.RaidColumns(members, playerSubgroup, columnSize)
+function Sorting.RaidColumns(members, playerSubgroup, columnSize, sortMode)
   columnSize = columnSize or Sorting.COLUMN_SIZE
+  sortMode = mode(sortMode)
+  if sortMode ~= "role" then
+    local others = {}
+    for _, m in ipairs(members) do
+      if not m.isPlayer then others[#others + 1] = m end
+    end
+    local columns = {}
+    if sortMode == "roleAll" then
+      chunk(columns, sorted(others), columnSize)
+    elseif sortMode == "group" then
+      local groups = {}
+      for _, m in ipairs(others) do
+        local g = tonumber(m.subgroup) or 9
+        groups[g] = groups[g] or {}
+        table.insert(groups[g], m)
+      end
+      for g = 1, 9 do
+        if groups[g] then chunk(columns, sorted(groups[g], Sorting.CompareIndex), columnSize) end
+      end
+    else -- class: each class starts its own column
+      local list, start = sorted(others, Sorting.CompareClass), 1
+      while start <= #list do
+        local c, stop = list[start].class, start
+        while stop < #list and list[stop + 1].class == c do stop = stop + 1 end
+        local seg = {}
+        for i = start, stop do seg[#seg + 1] = list[i] end
+        chunk(columns, seg, columnSize)
+        start = stop + 1
+      end
+    end
+    if #columns == 0 then columns[1] = {} end
+    return columns
+  end
   if not playerSubgroup then
     for _, m in ipairs(members) do
       if m.isPlayer then playerSubgroup = m.subgroup break end
@@ -67,23 +148,15 @@ function Sorting.RaidColumns(members, playerSubgroup, columnSize)
     end
   end
   local columns = { sorted(own) }
-  rest = sorted(rest)
-  local col
-  for i, m in ipairs(rest) do
-    if (i - 1) % columnSize == 0 then
-      col = {}
-      columns[#columns + 1] = col
-    end
-    col[#col + 1] = m
-  end
+  chunk(columns, sorted(rest), columnSize)
   return columns
 end
 
-function Sorting.Columns(members, inRaid, playerSubgroup, columnSize)
+function Sorting.Columns(members, inRaid, playerSubgroup, columnSize, sortMode)
   if inRaid then
-    return Sorting.RaidColumns(members, playerSubgroup, columnSize)
+    return Sorting.RaidColumns(members, playerSubgroup, columnSize, sortMode)
   end
-  return Sorting.PartyColumns(members)
+  return Sorting.PartyColumns(members, sortMode)
 end
 
 -- Grid placement for columns. Column 1 is right-most. When more than

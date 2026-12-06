@@ -85,11 +85,11 @@ end
 ---------------------------------------------------------------------------
 -- Roster -> sorted members
 ---------------------------------------------------------------------------
-local function member(unit)
+local function member(unit, index)
   local okC, _, class = pcall(UnitClass, unit)
   local role = NF.Roles.Get(unit)
   return {
-    key = unit, unit = unit, role = role,
+    key = unit, unit = unit, role = role, index = index,
     class = okC and Plain(class) or "",
     name = NF.Roles.NameOf(unit) or unit,
   }
@@ -99,7 +99,7 @@ function Party.Members()
   local list = {}
   for i = 1, Party.SIZE do
     local u = "party" .. i
-    if Plain(Try(UnitExists, u)) then list[#list + 1] = member(u) end
+    if Plain(Try(UnitExists, u)) then list[#list + 1] = member(u, i) end
   end
   return list
 end
@@ -134,7 +134,7 @@ function Party.Apply()
     if #Party.buttons == 0 then return end
     NF.Movers.Sync("party")
     local members = Party.Active() and Party.Members() or {}
-    local placed = NF.Sorting.Place(NF.Sorting.PartyColumns(members), 1)
+    local placed = NF.Sorting.Place(NF.Sorting.PartyColumns(members, cfg().sortMode), 1)
     for i, b in ipairs(Party.buttons) do
       local e = placed[i]
       Party.placed[b] = e

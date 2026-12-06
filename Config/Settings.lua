@@ -90,9 +90,9 @@ local function slider(name, text, min, max, step, get, set)
   return widgets[name]
 end
 
--- options: { { value, text }, ... }
+-- options: { { value, text }, ... } or a function returning that list
 local function dropdown(name, text, options, get, set)
-  widgets[name] = NC():CreateDropdown(content, text, function() return options end, get, set, COL_W)
+  widgets[name] = NC():CreateDropdown(content, text, type(options) == "function" and options or function() return options end, get, set, COL_W)
   widgets[name].kind = "dropdown"
   return widgets[name]
 end
@@ -162,6 +162,18 @@ local function build(parent)
     function() return cfg().showPets end, function(v) cfg().showPets = v changed() end)
   slider("petWidth", L["Pet frame width % of party frame"], 20, 100, 5,
     function() return cfg().petWidthPct end, function(v) cfg().petWidthPct = v changed() end)
+  dropdown("sortMode", L["Sort members"], function()
+      local o = { { "role", current == "raid" and L["Roles (my group first)"] or L["Roles"] } }
+      if current == "raid" then o[#o + 1] = { "roleAll", L["Roles (everyone together)"] } end
+      o[#o + 1] = { "group", L["Groups (Blizzard order)"] }
+      o[#o + 1] = { "class", L["Class"] }
+      return o
+    end,
+    function() return cfg().sortMode or "role" end,
+    function(v)
+      cfg().sortMode = v
+      if current == "raid" then NF.Raid.Apply() else NF.Party.Apply() end
+    end)
   slider("columns", L["Raid columns per row (more wrap above)"], 1, 8, 1,
     function() return cfg().maxColumnsPerRow or 8 end,
     function(v) cfg().maxColumnsPerRow = v NF.Raid.Apply() end)
@@ -264,7 +276,7 @@ end
 -- Columns: stack only what's shown on this page. Step = drawn height + gap.
 ---------------------------------------------------------------------------
 local LEFT_COL = { "width", "height", "power", "frameText", "nameColor", "powerText", "level", "levelPlate",
-  "partyPets", "petWidth", "columns" }
+  "sortMode", "partyPets", "petWidth", "columns" }
 local RIGHT_COL = { "castBar", "buffs", "debuffs", "healPred", "absorbs", "threat", "range", "roleIcon",
   "statusIcon", "castLatency", "castTicks", "manaTick", "fiveRule", "manaCost", "gap", "auraSize", "auraMax" }
 local HL_ITEMS = { "hlOn", "hlMode", "hlColor", "hlPulse", "hlBorder", "hlBig", "hlOnlyDispel" }
@@ -341,6 +353,7 @@ function Settings.Apply()
   -- the player frame always shows "# | %"
   widgets.frameText:SetShown(current ~= "player")
   widgets.columns:SetShown(current == "raid")
+  widgets.sortMode:SetShown(current == "party" or current == "raid")
   widgets.level:SetShown(current == "player" or current == "target" or current == "focus" or current == "boss")
   widgets.levelPlate:SetShown(widgets.level:IsShown())
   widgets.partyPets:SetShown(current == "party")

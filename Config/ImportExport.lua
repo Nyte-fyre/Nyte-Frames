@@ -36,6 +36,7 @@ local ENUMS = {
   growth = { LEFT = true, RIGHT = true, UP = true, DOWN = true },
   dispelMode = { mine = true, all = true },
   dispelColor = { debuff = true, black = true },
+  sortMode = { role = true, roleAll = true, group = true, class = true },
 }
 local RANGES = {
   width = { 10, 2000 }, height = { 4, 1000 }, powerHeightPct = { 0, 100 },
