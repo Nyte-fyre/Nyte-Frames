@@ -7,6 +7,9 @@
 --      Exception: the group role doesn't follow a spec swap on this client
 --      (a tank who swaps to DPS stays TANK), so a talent inspect made after
 --      the last role change, triggered by PLAYER_SPECIALIZATION_CHANGED, wins.
+--      The game also gives some classes a role nobody picked (every warrior
+--      comes up TANK, Fury and Arms too): that one counts only when it was
+--      picked this session (ROLE_CHANGED_INFORM); otherwise the chain goes on.
 --   3. raid roster: main tank flag (GetRaidRosterInfo)
 --   4. talents, read by inspecting the player (cached per GUID)
 --   5. class heuristic: Priest = healer, everyone else = DPS
@@ -22,6 +25,8 @@ local Plain, Try = NF.Compat.Plain, NF.Compat.Try
 local RoleRules = NF.RoleRules
 
 Roles.CLASS_DEFAULT = { PRIEST = "HEALER" }
+-- the role the game reports for a class when nobody picked one
+Roles.GAME_DEFAULT = { WARRIOR = "TANK" }
 Roles.INSPECT_GAP = 2       -- seconds between inspects
 Roles.INSPECT_TIMEOUT = 5
 Roles.CACHE_DAYS = 14
@@ -73,7 +78,9 @@ function Roles.Get(unit)
   if pick and pick.role == assigned and not (c and c.seq and c.seq > pick.seq) then
     return assigned, "picked"
   end
-  if assigned == "TANK" or assigned == "HEALER" then
+  local class = classOf(unit)
+  local gameDefault = class and assigned and Roles.GAME_DEFAULT[class] == assigned
+  if (assigned == "TANK" or assigned == "HEALER") and not gameDefault then
     local seen = guid and assignedSeen[guid]
     if guid and (not seen or seen.role ~= assigned) then
       seen = { role = assigned, seq = nextSeq(), name = name }
@@ -93,7 +100,6 @@ function Roles.Get(unit)
     end
     return c.role, "talents"
   end
-  local class = classOf(unit)
   if class and RoleRules.TREES[class] == nil then return "DAMAGER", "class" end
   if guid and Roles.autoInspect then Roles.Queue(unit) end
   if class and Roles.CLASS_DEFAULT[class] then return Roles.CLASS_DEFAULT[class], "class" end

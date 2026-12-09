@@ -76,6 +76,7 @@ L["ToT's Target"] = "ToT's Target"
 
 -- Config/RoleMenu.lua
 L["%s role"] = "%s role"
+L["%s: %s (from %s)"] = "%s: %s (from %s)"
 L["%s: role %s. Change with /nf role %s tank|healer|dps|auto"] = "%s: role %s. Change with /nf role %s tank|healer|dps|auto"
 L["Auto"] = "Auto"
 L["can't read that player's name here; use /nf role <name> tank|healer|dps|auto."] = "can't read that player's name here; use /nf role <name> tank|healer|dps|auto."
@@ -84,7 +85,7 @@ L["Healer"] = "Healer"
 L["re-checking talents for %d group member(s) (out of combat, about 2s each)."] = "re-checking talents for %d group member(s) (out of combat, about 2s each)."
 L["Tank"] = "Tank"
 L["target a player or give a name."] = "target a player or give a name."
-L["usage: /nf role [name] tank|healer|dps|auto  (no name = your target), or /nf role refresh"] = "usage: /nf role [name] tank|healer|dps|auto  (no name = your target), or /nf role refresh"
+L["usage: /nf role [name] tank|healer|dps|auto  (no name = your target), /nf role check, or /nf role refresh"] = "usage: /nf role [name] tank|healer|dps|auto  (no name = your target), /nf role check, or /nf role refresh"
 
 -- Config/Settings.lua
 L["# and %"] = "# and %"
@@ -198,6 +199,7 @@ L["Type /reload to save probe data."] = "Type /reload to save probe data."
 L["unlock with the raid block or the party column"] = "unlock with the raid block or the party column"
 L["v%s commands:"] = "v%s commands:"
 L["which Blizzard frames are hidden / showing"] = "which Blizzard frames are hidden / showing"
+L["your target's role and where it came from"] = "your target's role and where it came from"
 
 -- Core/Locale.lua
 L["English text"] = "English text"

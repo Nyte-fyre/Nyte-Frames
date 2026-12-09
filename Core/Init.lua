@@ -132,6 +132,7 @@ NF.HELP = {
   { "/nf unlock raid | party", "unlock with the raid block or the party column" },
   { "/nf role [name] tank|healer|dps|auto", "set a role (Shift+right-click a frame too)" },
   { "/nf role refresh", "re-check everyone's talents (after a respec)" },
+  { "/nf role check", "your target's role and where it came from" },
   { "/nf probe", "probe status (off unless you turn it on)" },
   { "/nf probe now", "take an out-of-combat snapshot now" },
   { "/nf probe inspect", "inspect your target's talents (role detection test)" },

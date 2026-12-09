@@ -885,6 +885,13 @@ add("T1", "WARRIOR", "TANK") add("T2", "DRUID", "TANK") add("T3", "WARRIOR", "DA
 add("H1", "PRIEST", "HEALER") add("H2", "SHAMAN", "HEALER") add("H3", "DRUID", "HEALER") add("H4", "PALADIN", "HEALER")
 for i = 1, 7 do add("D" .. i, (i % 2 == 0) and "MAGE" or "WARLOCK", "DAMAGER") end
 inRaid, groupSize = true, n
+-- the warrior tanks show Protection talents (the game calls every warrior TANK)
+for i = 1, n do
+  if CLASSES["raid" .. i] == "WARRIOR" and ROLES["raid" .. i] == "TANK" then
+    NyteFramesDB.roleCache = NyteFramesDB.roleCache or {}
+    NyteFramesDB.roleCache[UnitGUID("raid" .. i)] = { role = "TANK", t = time(), seq = 0 }
+  end
+end
 fire("GROUP_ROSTER_UPDATE")
 runTimers()
 local cols = {}
@@ -957,6 +964,23 @@ NyteFramesDB.roleCache[UnitGUID(found)] = { role = "TANK", t = time() } -- from 
 fire("ROLE_CHANGED_INFORM", NAMES[found], NAMES[found], "TANK", "DAMAGER")
 local picked, psrc = ns.Roles.Get(found)
 check(picked == "DAMAGER" and psrc == "picked", "a Damage pick beats an old Tank talent result: " .. tostring(picked))
+-- the game calls every warrior TANK: without a pick this session it's not trusted
+do
+  add("Furywar", "WARRIOR", "TANK")
+  groupSize = n
+  local fw = "raid" .. n
+  local r0, s0 = ns.Roles.Get(fw)
+  check(r0 == "DAMAGER", "a warrior's default TANK role isn't trusted on its own: " .. tostring(r0) .. " " .. tostring(s0))
+  NyteFramesDB.roleCache[UnitGUID(fw)] = { role = "DAMAGER", t = time(), seq = 999 }
+  local r1, s1 = ns.Roles.Get(fw)
+  check(r1 == "DAMAGER" and s1 == "talents", "Fury talents beat the game's default TANK: " .. tostring(r1))
+  NyteFramesDB.roleCache[UnitGUID(fw)] = { role = "TANK", t = time(), seq = 999 }
+  check(ns.Roles.Get(fw) == "TANK", "Protection talents: tank")
+  NyteFramesDB.roleCache[UnitGUID(fw)] = { role = "DAMAGER", t = time(), seq = 1 }
+  fire("ROLE_CHANGED_INFORM", "Furywar", "Furywar", "NONE", "TANK")
+  local r2, s2 = ns.Roles.Get(fw)
+  check(r2 == "TANK" and s2 == "picked", "a warrior who picks Tank this session is a tank: " .. tostring(r2))
+end
 -- an old-session result gets re-checked once
 local q0 = #inspected
 add("Respecced", "WARRIOR", "DAMAGER")
