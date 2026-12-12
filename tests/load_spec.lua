@@ -1235,6 +1235,19 @@ do
   ticksAt(4, { 1, 2, 3, 4 }, "recast right away: a fresh schedule")
   channel("Arcane Missiles", 8417, 40000, 45000)
   ticksAt(5, { 1, 2, 3, 4, 5 }, "Arcane Missiles rank 5: 5 missiles")
+  -- a talent resists the pushback: the times don't change, nor do the lines
+  channel("Arcane Missiles", 8417, 40000, 45000, "UNIT_SPELLCAST_CHANNEL_UPDATE")
+  ticksAt(5, { 1, 2, 3, 4, 5 }, "resisted pushback: nothing moves")
+  -- Missile Barrage: half the length, a missile every 0.5 s
+  channel("Arcane Missiles", 5144, 50000, 52000)
+  ticksAt(2, { 0.5, 1, 1.5, 2 }, "rank 2 with Missile Barrage: still 4 missiles")
+  channel("Arcane Missiles", 5144, 49500, 51500, "UNIT_SPELLCAST_CHANNEL_UPDATE")
+  ticksAt(2, { 1, 1.5, 2 }, "Missile Barrage pushed back 0.5 s: one missile lost")
+  channel("Arcane Missiles", 8417, 60000, 62500)
+  ticksAt(2.5, { 0.5, 1, 1.5, 2, 2.5 }, "rank 5 with Missile Barrage: 5 missiles")
+  channel("Arcane Missiles", 8417, 70000, 76000)
+  ticksAt(6, { 1, 2, 3, 4, 5, 6 }, "a longer channel (+1 s bonus): one more missile")
+  channel("Arcane Missiles", 8417, 40000, 45000)
   -- if a client shortens the channel instead, the schedule still holds
   channel("Arcane Missiles", 8417, 40000, 43500, "UNIT_SPELLCAST_CHANNEL_UPDATE")
   ticksAt(3.5, { 1, 2, 3 }, "a shorter channel: the late ticks drop off")

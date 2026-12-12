@@ -121,6 +121,16 @@ CB.CHANNEL_TICKS_EN = { -- if the client can't name a spell from its ID
   ["Mend Pet"] = 1,
 }
 
+-- Talents. Pushback resistance (Improved Channeling, Fel Concentration,
+-- Twilight Focus, Nature's Focus, Intensity) needs nothing here: the bar only
+-- reads the times the game reports, and a resisted hit doesn't change them.
+-- Missile Barrage does: the next Arcane Missiles takes half as long and fires
+-- every 0.5 s. A channel that starts shorter than its rank's full length (ms)
+-- is one of those.
+CB.BARRAGE_STEP = 0.5
+CB.MISSILES_LENGTH = { [5143] = 3000, [5144] = 4000, [5145] = 5000, [8416] = 5000, [8417] = 5000,
+  [10211] = 5000, [10212] = 5000, [25345] = 5000 }
+
 local function spellName(id)
   if type(id) ~= "number" then return nil end
   if C_Spell and C_Spell.GetSpellName then
@@ -175,10 +185,14 @@ function CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel, event)
   local spell = spellID or name
   if event == "UNIT_SPELLCAST_CHANNEL_START" or not bar.tickOrigin or bar.tickSpell ~= spell or startMS > bar.tickOrigin then
     bar.tickOrigin, bar.tickSpell = startMS, spell
+    -- decided once, at the start: pushback must not look like a short channel
+    local full = CB.MISSILES_LENGTH[spellID]
+    bar.tickFast = full ~= nil and (endMS - startMS) < full - 100
   end
   if not NF.profile.frames.player.castTicks then return done() end
   local every = CB.TickInterval(name, spellID)
   if not every then return done() end
+  if bar.tickFast then every = CB.BARRAGE_STEP end
   local span, step, w = endMS - startMS, every * 1000, bar.barWidth or 0
   local lineW = toPixels(bar, 1, 1)
   -- a channel drains right to left: its start is the right edge
