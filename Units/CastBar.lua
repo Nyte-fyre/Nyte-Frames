@@ -83,31 +83,42 @@ function CB.UpdateLatency(bar, startMS, endMS, channel)
   bar.latencyWidth = zw
 end
 
--- Channel ticks (player only): a mark on the bar wherever a tick of your
--- channel lands. Ticks keep their schedule from the start of the channel,
--- so when damage pushes the channel back (its end moves closer) the bar
--- covers less time: the marks spread out and the ticks you lost drop off.
--- One rank-1 spell ID per spell, for its name in the client's language;
--- the interval in seconds works for every rank (ranks change the length).
+-- Channel ticks (player only): a line on the bar for every tick of your
+-- channel, the last one at the bar's left end (4 missiles = 4 lines).
+--
+-- Pushback: the game keeps a channel's length and moves its start time
+-- EARLIER, so the bar jumps ahead. The ticks themselves keep their schedule
+-- from when the channel really began, so that moment is remembered
+-- (bar.tickOrigin) and the lines move with the jump; ticks that no longer fit
+-- before the end drop off.
+--
+-- Intervals in seconds, the same for every rank (only the length differs).
+-- Checked against the client's spell data, build 1.60.1.71346 (SpellEffect
+-- EffectAuraPeriod, SpellMisc duration). One rank-1 spell ID per spell, for
+-- its name in the client's language. Evocation isn't here: it raises mana
+-- regeneration, which has its own clock, not one that starts with the cast.
 CB.CHANNEL_TICKS = {
-  [5143] = 1,   -- Arcane Missiles
-  [10] = 1,     -- Blizzard
-  [12051] = 2,  -- Evocation
-  [689] = 1,    -- Drain Life
-  [5138] = 1,   -- Drain Mana
-  [1120] = 3,   -- Drain Soul
-  [755] = 1,    -- Health Funnel
-  [1949] = 1,   -- Hellfire
-  [5740] = 2,   -- Rain of Fire
-  [15407] = 1,  -- Mind Flay
-  [740] = 2,    -- Tranquility
-  [16914] = 1,  -- Hurricane
-  [1510] = 1,   -- Volley
+  [5143] = 1,    -- Arcane Missiles (3, 4, then 5 missiles)
+  [10] = 1,      -- Blizzard
+  [689] = 1,     -- Drain Life
+  [5138] = 1,    -- Drain Mana
+  [1120] = 3,    -- Drain Soul
+  [755] = 1,     -- Health Funnel
+  [1949] = 1,    -- Hellfire
+  [5740] = 2,    -- Rain of Fire
+  [1316697] = 1, -- Wrack
+  [15407] = 1,   -- Mind Flay
+  [10797] = 1,   -- Starshards
+  [740] = 2,     -- Tranquility
+  [16914] = 1,   -- Hurricane
+  [1510] = 1,    -- Volley
+  [136] = 1,     -- Mend Pet
 }
 CB.CHANNEL_TICKS_EN = { -- if the client can't name a spell from its ID
-  ["Arcane Missiles"] = 1, ["Blizzard"] = 1, ["Evocation"] = 2, ["Drain Life"] = 1,
-  ["Drain Mana"] = 1, ["Drain Soul"] = 3, ["Health Funnel"] = 1, ["Hellfire"] = 1,
-  ["Rain of Fire"] = 2, ["Mind Flay"] = 1, ["Tranquility"] = 2, ["Hurricane"] = 1, ["Volley"] = 1,
+  ["Arcane Missiles"] = 1, ["Blizzard"] = 1, ["Drain Life"] = 1, ["Drain Mana"] = 1,
+  ["Drain Soul"] = 3, ["Health Funnel"] = 1, ["Hellfire"] = 1, ["Rain of Fire"] = 2, ["Wrack"] = 1,
+  ["Mind Flay"] = 1, ["Starshards"] = 1, ["Tranquility"] = 2, ["Hurricane"] = 1, ["Volley"] = 1,
+  ["Mend Pet"] = 1,
 }
 
 local function spellName(id)
@@ -138,34 +149,55 @@ function CB.TickInterval(name, spellID)
   return (CB.tickNames and CB.tickNames[name]) or CB.CHANNEL_TICKS_EN[name]
 end
 
-function CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel)
+-- A length in whole screen pixels, so every line is equally thick.
+local function toPixels(frame, size, min)
+  if PixelUtil and PixelUtil.GetNearestPixelSize and frame.GetEffectiveScale then
+    local ok, v = pcall(PixelUtil.GetNearestPixelSize, size, frame:GetEffectiveScale(), min)
+    if ok and type(v) == "number" then return v end
+  end
+  return size
+end
+
+function CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel, event)
   local marks = bar.ticks
   if not marks then return end
   bar.tickCount = 0
   local function done()
     for i = bar.tickCount + 1, #marks do marks[i]:Hide() end
   end
-  if not channel or bar.unit ~= "player" or not NF.profile.frames.player.castTicks then return done() end
   name, spellID, startMS, endMS = Plain(name), Plain(spellID), Plain(startMS), Plain(endMS)
-  if type(startMS) ~= "number" or type(endMS) ~= "number" or endMS <= startMS then return done() end
+  if not channel or bar.unit ~= "player" or type(startMS) ~= "number" or type(endMS) ~= "number" or endMS <= startMS then
+    bar.tickOrigin = nil
+    return done()
+  end
+  -- A new channel, or an update of the one that's running? Pushback only ever
+  -- moves the start earlier, so a later start is a new channel.
+  local spell = spellID or name
+  if event == "UNIT_SPELLCAST_CHANNEL_START" or not bar.tickOrigin or bar.tickSpell ~= spell or startMS > bar.tickOrigin then
+    bar.tickOrigin, bar.tickSpell = startMS, spell
+  end
+  if not NF.profile.frames.player.castTicks then return done() end
   local every = CB.TickInterval(name, spellID)
   if not every then return done() end
   local span, step, w = endMS - startMS, every * 1000, bar.barWidth or 0
+  local lineW = toPixels(bar, 1, 1)
   -- a channel drains right to left: its start is the right edge
-  local t = step
-  while t < span - 50 and bar.tickCount < 30 do -- the last tick is the bar's left edge
+  local t = bar.tickOrigin - startMS + step
+  while t <= span + 50 and bar.tickCount < 30 do
     local i = bar.tickCount + 1
     local m = marks[i]
     if not m then
-      m = bar.tickLayer:CreateTexture(nil, "OVERLAY")
+      m = bar.tickLayer:CreateTexture(nil, "ARTWORK")
       m:SetTexture(NF.Media.Flat())
       m:SetVertexColor(1, 1, 1, 0.85)
       marks[i] = m
     end
+    -- the line's right side; the last tick stays inside the bar
+    local x = toPixels(bar, math.min(w * t / span, w - lineW), 0)
     m:ClearAllPoints()
-    m:SetPoint("TOP", bar.tickLayer, "TOPRIGHT", -w * t / span, 0)
-    m:SetPoint("BOTTOM", bar.tickLayer, "BOTTOMRIGHT", -w * t / span, 0)
-    m:SetWidth(1)
+    m:SetPoint("TOPRIGHT", bar.tickLayer, "TOPRIGHT", -x, 0)
+    m:SetPoint("BOTTOMRIGHT", bar.tickLayer, "BOTTOMRIGHT", -x, 0)
+    m:SetWidth(lineW)
     m:Show()
     bar.tickCount = i
     t = t + step
@@ -179,13 +211,13 @@ local function setShown(bar, on)
   bar.backdrop:SetShown(on)
 end
 
-function CB.Start(bar)
+function CB.Start(bar, event)
   local u = bar.unit
   local channel, spellID = false, nil
   local okC, name, _, texture, startMS, endMS, _, _, notInt = pcall(UnitCastingInfo, u)
   if not (okC and present(name)) then
     local okH, cname, _, ctex, cstart, cend, _, cnotInt, cid = pcall(UnitChannelInfo, u)
-    if not (okH and present(cname)) then setShown(bar, false) return end
+    if not (okH and present(cname)) then bar.tickOrigin = nil setShown(bar, false) return end
     name, texture, notInt, channel, spellID = cname, ctex, cnotInt, true, cid
     startMS, endMS = cstart, cend
   end
@@ -196,7 +228,7 @@ function CB.Start(bar)
   if not pcall(bar.icon.SetTexture, bar.icon, texture) then bar.icon:SetTexture(nil) end
   color(bar, notInt, channel and CB.COLOR_CHANNEL or CB.COLOR_CAST)
   CB.UpdateLatency(bar, startMS, endMS, channel)
-  CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel)
+  CB.UpdateTicks(bar, name, spellID, startMS, endMS, channel, event)
   bar.elapsed = 1
   setShown(bar, true)
 end
@@ -214,8 +246,8 @@ end
 
 -- Every cast event just re-reads the unit's current cast: a STOP/FAILED can
 -- arrive after the next cast already started, so "hide on stop" would be wrong.
-local function onEvent(bar)
-  CB.Start(bar)
+local function onEvent(bar, event)
+  CB.Start(bar, event)
 end
 
 function CB.Create(b)
@@ -252,10 +284,18 @@ function CB.Create(b)
     -- channel tick marks, over the fill
     bar.tickLayer = CreateFrame("Frame", nil, bar)
     bar.tickLayer:SetAllPoints(bar)
+    bar.tickLayer:SetFrameLevel(bar:GetFrameLevel() + 2)
     bar.ticks = {}
   end
   bar.time = bar:CreateFontString(nil, "OVERLAY")
   bar.time:SetPoint("RIGHT", -3, 0)
+  if bar.tickLayer then -- the spell name and time stay readable over the lines
+    for fs, at in pairs({ [bar.text] = { "LEFT", 3 }, [bar.time] = { "RIGHT", -3 } }) do
+      fs:SetParent(bar.tickLayer)
+      fs:ClearAllPoints()
+      fs:SetPoint(at[1], bar, at[1], at[2], 0)
+    end
+  end
   for _, fs in ipairs({ bar.text, bar.time }) do NF.Media.Shadow(fs) end
   setShown(bar, false)
   bar:SetScript("OnUpdate", onUpdate) -- runs only while a cast is showing

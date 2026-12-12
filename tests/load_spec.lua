@@ -1202,28 +1202,52 @@ do
   ns.CastBar.Start(pcb)
   local tcb = ns.Frames.byKey.target.castBar
   check(tcb and tcb.latency == nil, "only the player's cast bar gets one")
-  -- channel ticks: Arcane Missiles (rank 3+: 5 s, a missile every second)
+  -- channel ticks: positions in seconds after the bar's right edge
   local function shownTicks()
     local xs = {}
-    for _, m in ipairs(pcb.ticks) do if m._shown then xs[#xs + 1] = m._anchors.TOP.x end end
+    for _, m in ipairs(pcb.ticks) do if m._shown then xs[#xs + 1] = -m._anchors.TOPRIGHT.x end end
     return xs
   end
-  CHANNEL.player = { name = "Arcane Missiles", startMS = 20000, endMS = 25000, id = 8417 }
-  ns.CastBar.Start(pcb)
-  local xs = shownTicks()
-  check(#xs == 4 and math.abs(xs[1] + pcb.barWidth * 0.2) < 0.01 and math.abs(xs[4] + pcb.barWidth * 0.8) < 0.01,
-    "5 missiles: 4 marks, every fifth of the bar from the right: " .. #xs)
-  -- pushed back 1.5 s: the channel now ends at 23.5 s, so the 4th and 5th missiles are lost
-  CHANNEL.player.endMS = 23500
-  ns.CastBar.Start(pcb)
-  xs = shownTicks()
-  check(#xs == 3 and math.abs(xs[1] + pcb.barWidth * 1000 / 3500) < 0.01, "pushback: fewer marks, spread over the shorter bar: " .. #xs)
-  CHANNEL.player = { name = "Drain Soul", startMS = 0, endMS = 15000, id = 11675 }
-  ns.CastBar.Start(pcb)
-  check(#shownTicks() == 4, "Drain Soul: a tick every 3 s (by name, any rank)")
-  CHANNEL.player = { name = "Mind Flay", startMS = 0, endMS = 3000, id = 15407 }
-  ns.CastBar.Start(pcb)
-  check(#shownTicks() == 2, "Mind Flay: found by spell ID")
+  local function ticksAt(span, want, msg)
+    local xs, ok = shownTicks(), true
+    for i, sec in ipairs(want) do
+      if not xs[i] or math.abs(xs[i] - pcb.barWidth * sec / span) > 1.01 then ok = false end
+    end
+    check(ok and #xs == #want, msg .. ": " .. #xs .. " lines at " .. table.concat(xs, ", "))
+  end
+  local function channel(name, id, s0, s1, event)
+    CHANNEL.player = { name = name, startMS = s0, endMS = s1, id = id }
+    fire(event or "UNIT_SPELLCAST_CHANNEL_START", "player", nil, id)
+    ns.CastBar.Start(pcb, event or "UNIT_SPELLCAST_CHANNEL_START")
+  end
+  channel("Arcane Missiles", 5143, 20000, 23000)
+  ticksAt(3, { 1, 2, 3 }, "Arcane Missiles rank 1: 3 missiles")
+  channel("Arcane Missiles", 5144, 30000, 34000)
+  ticksAt(4, { 1, 2, 3, 4 }, "Arcane Missiles rank 2: 4 missiles")
+  -- pushed back 1 s: same length, the start moves earlier; the 4th missile is lost
+  channel("Arcane Missiles", 5144, 29000, 33000, "UNIT_SPELLCAST_CHANNEL_UPDATE")
+  ticksAt(4, { 2, 3, 4 }, "rank 2 pushed back 1 s: 3 missiles, lines moved with the bar")
+  channel("Arcane Missiles", 5144, 28500, 32500, "UNIT_SPELLCAST_CHANNEL_UPDATE")
+  ticksAt(4, { 2.5, 3.5 }, "pushed back again: counted from the real start")
+  ns.CastBar.Start(pcb) -- a settings change mid-channel
+  ticksAt(4, { 2.5, 3.5 }, "a re-read without an event keeps the schedule")
+  channel("Arcane Missiles", 5144, 32500, 36500)
+  ticksAt(4, { 1, 2, 3, 4 }, "recast right away: a fresh schedule")
+  channel("Arcane Missiles", 8417, 40000, 45000)
+  ticksAt(5, { 1, 2, 3, 4, 5 }, "Arcane Missiles rank 5: 5 missiles")
+  -- if a client shortens the channel instead, the schedule still holds
+  channel("Arcane Missiles", 8417, 40000, 43500, "UNIT_SPELLCAST_CHANNEL_UPDATE")
+  ticksAt(3.5, { 1, 2, 3 }, "a shorter channel: the late ticks drop off")
+  for _, t in ipairs({ { "Blizzard", 6141, 8, 8 }, { "Drain Life", 699, 5, 5 }, { "Drain Mana", 6226, 5, 5 },
+      { "Drain Soul", 11675, 15, 5 }, { "Health Funnel", 3698, 10, 10 }, { "Hellfire", 11683, 15, 15 },
+      { "Rain of Fire", 6219, 8, 4 }, { "Wrack", 1316697, 6, 6 }, { "Mind Flay", 17311, 3, 3 }, { "Starshards", 19296, 6, 6 },
+      { "Tranquility", 8918, 10, 5 }, { "Hurricane", 17401, 10, 10 }, { "Volley", 14294, 6, 6 }, { "Mend Pet", 3111, 5, 5 } }) do
+    channel(t[1], t[2], 0, t[3] * 1000)
+    check(#shownTicks() == t[4], t[1] .. ": " .. t[4] .. " ticks, got " .. #shownTicks())
+  end
+  channel("Evocation", 12051, 0, 8000)
+  check(#shownTicks() == 0, "Evocation: no lines (mana regeneration has its own clock)")
+  channel("Mind Flay", 15407, 0, 3000)
   ns.profile.frames.player.castTicks = false
   ns.CastBar.Start(pcb)
   check(#shownTicks() == 0, "channel ticks can be turned off")
