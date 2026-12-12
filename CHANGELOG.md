@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (NyteCore retrofit)
+## v0.19.0
 
 - Nyte Frames now carries NyteCore, the shared Nyte UI library, inside its own folder (Libs/NyteCore). Nothing extra to install; with several Nyte addons, the newest NyteCore runs
 - Look: every color, texture, font size and border in Nyte Frames' own chrome comes from NyteCore's style, so it matches the other Nyte addons. Buttons, checkboxes and panels get the shared 1 px border and the shared hover / pressed / selected colors

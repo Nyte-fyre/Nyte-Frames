@@ -1,7 +1,7 @@
 -- Init.lua: namespace, event bus, slash commands.
 local ADDON, NF = ...
 NF.ADDON = ADDON
-NF.VERSION = "0.18.0"
+NF.VERSION = "0.19.0"
 _G.NyteFrames = NF -- for /dump and other addons; nothing secure reads it
 
 -- Chat prefix in the suite accent (NyteCore's style.hex.accent). Chat can
