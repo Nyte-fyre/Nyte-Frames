@@ -29,6 +29,7 @@
 - Player cast bar: channels (Arcane Missiles, Blizzard, Drain Life / Soul / Mana, Health Funnel, Hellfire, Rain of Fire, Wrack, Mind Flay, Starshards, Tranquility, Hurricane, Volley, Mend Pet) show a line for every tick. When damage pushes the channel back, the lines jump with the bar and the lost ticks drop off; when a talent resists the pushback, nothing moves. Missile Barrage's faster Arcane Missiles get lines every half second. Option: "Channel ticks on cast bar" on the Player page
 - Fixed: an empty dark box stayed under the player, target and boss frames when nothing was being cast
 - The API probe is now off by default (it read hidden combat values to classify them, which filled the taint log). `/nf probe on` starts it again and stays on until `/nf probe off`; recorded data is kept
+- NyteCore 0.9.0: the Nyte UI settings window and the copy / paste window can be resized (drag the bottom-right corner; right-click it for the default size)
 - With NyteCore 0.8.0 or newer (older NyteCore keeps the behaviour above):
   - Every mover has a resize grip and W / H boxes. They change the same width and height as the Frames tab (for party, raid and boss: the size of one frame in the block), and the label on the mover shows the size
   - Party, raid and boss blocks keep their growth corner when they change size, through NyteCore itself
